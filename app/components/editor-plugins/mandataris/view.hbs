@@ -1,11 +1,23 @@
+{{! In-document rendering of a mandataris reference.
+    The pill is the author's entry point to the reference: clicking it opens the modal that
+    lets them replace or delete the link. The text comes from the node attributes, so it
+    does not require a backend query. }}
 <AuPill class='say-mandataris-variable' {{on 'click' this.openModal}}>
   {{this.displayName}}
 </AuPill>
+{{! Only this specific reference shows a modal. Opening one pill must not affect the other
+    mandataris references in the document. }}
 {{#if this.modalOpen}}
   <EditorPlugins::Mandataris::SearchModal
     @closeModal={{this.closeModal}}
+    {{! Replacing rebuilds the node and keeps the decision URI that is stored on the old
+        node (via `getMandatarisDecisionUri`), so the link survives the replacement. }}
     @insertStatement={{this.replaceMandataris}}
+    {{! Deleting removes the node and therefore its RDFa triples. Only offered here,
+        because in insert mode there is nothing to delete. }}
     @deleteStatement={{this.deleteMandataris}}
+    {{! These labels distinguish the replace flow from the insert flow, even though the
+        search UI itself is shared. }}
     @title={{t 'mandataris-plugin.replace-statement'}}
     @submitLabel={{t 'mandataris-plugin.replace'}}
     @controller={{this.controller}}

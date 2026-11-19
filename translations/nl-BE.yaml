@@ -716,6 +716,8 @@ regulatory-statements-plugin:
   load-more: Meer laden
   already-attached: Reeds gekoppeld
 
+# Vertalingen voor de voorbeeldplugin voor mandatarissen. Dezelfde modal wordt gebruikt om
+# een referentie in te voegen en te vervangen, vandaar beide formuleringen.
 mandataris-plugin:
   type: Mandataris
   the-type: de mandataris

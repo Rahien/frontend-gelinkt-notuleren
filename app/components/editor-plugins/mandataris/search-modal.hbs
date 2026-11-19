@@ -1,9 +1,17 @@
+{{! Search/replace modal for mandatarissen.
+    It is used both when inserting a new reference (from the sidebar) and when replacing an
+    existing one (from the node view). The caller supplies the callbacks and, optionally,
+    the title/submit label, so the search UI only exists once. }}
+
 <AuModal
   @modalOpen={{true}}
   @title={{this.title}}
   @size='large'
   @padding='none'
   @closeModal={{@closeModal}}
+  {{! `didInsert` inspects the serialised document once, to know which mandatarissen are
+      already linked. It has to run after the modal is in the DOM because it needs the
+      editor's `htmlContent`. }}
   {{did-insert this.didInsert}}
   as |modal|
 >
@@ -11,6 +19,8 @@
     <AuMainContainer class='citaten--main-container' as |mc|>
       <mc.content>
         <AuBodyContainer @scroll={{true}} class='au-u-padding'>
+          {{! Search field. Every change updates `searchValue` and (debounced) triggers the
+              SPARQL search task. }}
           <AuInput
             id='searchtermexpanded'
             @type='text'
@@ -22,6 +32,8 @@
             {{on 'input' this.updateFilter}}
           />
           <AuHr @size='large' />
+          {{! Results. Clicking a result stores it as the explicit selection; the insert
+              button (and the fallback in `selectedMandataris`) then acts on it. }}
           {{#if this.mandatarissen.length}}
             <ul class='au-c-list-navigation'>
               {{#each this.mandatarissen as |mandataris|}}
@@ -38,6 +50,9 @@
                       -
                       {{mandataris.period}}
                     {{/if}}
+                    {{! Mark references that are already in the document. The insert
+                        button is disabled for these (see the footer below), which prevents
+                        the same mandatee being linked twice. }}
                     {{#if (this.isInserted mandataris)}}
                       <AuPill @skin='border' @icon='info-circle'>{{t
                           'mandataris-plugin.already-attached'
@@ -48,6 +63,7 @@
               {{/each}}
             </ul>
           {{else if this.searchValue}}
+            {{! The author typed something but the query returned nothing. }}
             <AuAlert
               @title={{t 'mandataris-plugin.no-statement-found'}}
               @skin='warning'
@@ -56,6 +72,8 @@
               @closable={{false}}
             />
           {{else}}
+            {{! Initial state: no search has been performed yet, so tell the author what
+                to do instead of showing an empty list. }}
             <AuAlert
               @title={{t 'mandataris-plugin.search-prompt'}}
               @skin='info'
@@ -64,6 +82,8 @@
               @closable={{false}}
             />
           {{/if}}
+          {{! The task is restarted on every keystroke; this only shows while the active
+              (latest) run is actually querying. }}
           {{#if this.fetchMandatarissen.isRunning}}
             <AuLoader @hideMessage={{true}}>
               {{t 'mandataris-plugin.loading'}}
@@ -74,6 +94,9 @@
         <div class='au-c-modal__footer'>
           <AuToolbar as |Group|>
             <Group>
+              {{! Delete is only offered when the modal is opened from an existing
+                  reference (the node view passes `deleteStatement`). When inserting there
+                  is nothing to delete. }}
               {{#if @deleteStatement}}
                 <AuButton
                   @skin='naked'
@@ -83,11 +106,17 @@
                   {{t 'mandataris-plugin.delete'}}
                 </AuButton>
               {{/if}}
+              {{! Closing without changing anything. The sidebar's handler also toggles
+                  the editor's modal state, so cancel works from both entry points. }}
               <AuButton @skin='link' {{on 'click' @closeModal}}>{{t
                   'mandataris-plugin.cancel'
                 }}</AuButton>
             </Group>
             <Group>
+              {{! Disabled when there is no selection (should not normally happen) and when
+                  the selected mandatee is already linked in the document. The actual
+                  insertion is delegated to the caller (`insertStatement`), because the
+                  sidebar and the node view need different edit operations. }}
               <AuButton
                 @disabled={{or
                   (not this.selectedMandataris)

@@ -1,17 +1,29 @@
+{{! Sidebar entry for inserting a mandataris reference.
+    The surrounding list is the editor's "insert" sidebar, so the button is wrapped in the
+    same list item markup as the other insert actions to keep the menu visually consistent. }}
 <li class='au-c-list__item'>
   <AuButton
     @icon='add'
     @iconAlignment='left'
     @skin='link'
+    {{! Toggles the shared modal state. Clicking the button never inserts anything by
+        itself; insertion only happens after the author picked a mandatee in the modal. }}
     {{on 'click' this.toggleModal}}
+    {{! Disabled when the cursor is not inside a decision: a mandataris must be linked to a
+        decision, and this plugin does not allow creating an unlinked reference. }}
     @disabled={{this.isDisabled}}
   >
     {{t 'mandataris-plugin.insert-statement'}}
   </AuButton>
 </li>
+{{! The modal is rendered here (and only here, for the sidebar flow) and its visibility is
+    driven by the editor's plugin state. That is what allows the contextual action/slash
+    command to open the same modal without rendering a second copy of it. }}
 {{#if this.modalEnabled}}
   <EditorPlugins::Mandataris::SearchModal
     @closeModal={{this.toggleModal}}
+    {{! The sidebar inserts at the current selection; the node view uses a different
+        handler, but both build the node through `createMandatarisAttrs`. }}
     @insertStatement={{this.insertMandataris}}
     @controller={{@controller}}
   />

@@ -165,6 +165,13 @@ import { getContextualActionGroups as locationActionsGroups } from '@lblod/ember
 import { emptyBlockPlaceholder } from '@lblod/ember-rdfa-editor/plugins/empty-block-placeholder';
 import { getPersonActionGroups } from '@lblod/ember-rdfa-editor-lblod-plugins/plugins/variable-plugin/contextual-actions/person';
 import { lmbModalsPlugin } from '@lblod/ember-rdfa-editor-lblod-plugins/plugins/lmb-plugin';
+// Example mandataris plugin. The four imports below cover its four integration points:
+//  - `mandatarisNode` adds the inline node to the editor schema;
+//  - `mandatarisNodeView` renders that node with the Ember pill component;
+//  - `mandatarisModalPlugin` keeps the open/closed state of the shared search modal;
+//  - `getMandatarisActionGroups` adds a "Mandataris" entry to the contextual/slash menu.
+// They are wired into the arrays below, so the editor only knows about the plugin if all
+// four are registered.
 import {
   mandatarisNode,
   mandatarisNodeView,
@@ -208,6 +215,9 @@ export default class AgendapointEditorService extends Service {
     locationActionsGroups(),
     getCodelistActionGroups(this.codelistEditOptions),
     getPersonActionGroups(this.config.lmb),
+    // Offers the "Mandataris" action in the contextual/slash menu. The getter checks
+    // whether the cursor is inside a decision, so the action only appears where a
+    // mandataris can actually be linked.
     getMandatarisActionGroups(),
   ];
 
@@ -435,6 +445,9 @@ export default class AgendapointEditorService extends Service {
   get nodeViews() {
     return (controller: SayController) => {
       return {
+        // The mandataris is rendered by a custom Ember component (the clickable pill),
+        // so its node view has to be registered here in addition to the schema entry
+        // further down.
         mandatarisNode: mandatarisNodeView(controller),
         regulatoryStatementNode: regulatoryStatementNodeView(controller),
         link: linkView(this.config.link)(controller),
@@ -485,6 +498,9 @@ export default class AgendapointEditorService extends Service {
         placeholder,
         ...tableNodes({ tableGroup: 'block', cellContent: 'block+' }),
         date: date(this.config.date),
+        // Registers the node type with the editor schema. Without this entry the
+        // `schema.node('mandatarisNode', ...)` calls in the sidebar and node view would
+        // throw, and documents containing a mandataris reference could not be parsed.
         mandatarisNode,
         regulatoryStatementNode,
         templateComment,
@@ -555,6 +571,9 @@ export default class AgendapointEditorService extends Service {
       locationModalsPlugin(),
       emptyBlockPlaceholder(),
       lmbModalsPlugin(),
+      // Registers the modal-open state in the editor. The sidebar button, the node view
+      // and the contextual action all read/write this single piece of state, which is why
+      // the plugin is registered here instead of the modal being local to a component.
       mandatarisModalPlugin(),
     ];
 

@@ -710,6 +710,8 @@ regulatory-statements-plugin:
   load-more: Load more
   already-attached: Already attached
 
+# Translations for the example mandataris plugin. The same modal is used for inserting and
+# replacing a reference, which is why both wordings are present.
 mandataris-plugin:
   type: Mandatary
   the-type: the mandatary statement

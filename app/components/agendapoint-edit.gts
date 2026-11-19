@@ -66,6 +66,9 @@ import RdfaEditorContainer from 'frontend-gelinkt-notuleren/components/rdfa-edit
 import ConfirmRouteLeave from 'frontend-gelinkt-notuleren/components/confirm-route-leave';
 import ArImporterSidebarWidget from '@lblod/say-ar-design-plugin/components/sidebar-widget';
 import RegulatoryStatementsSidebarInsert from 'frontend-gelinkt-notuleren/components/editor-plugins/regulatory-statements/sidebar-insert';
+// Example mandataris plugin: the sidebar entry that lets an author insert a reference to
+// a mandatee. It is mounted explicitly (instead of through the generic widget registry) so
+// its position in the insert menu is predictable.
 import MandatarisSidebarInsert from 'frontend-gelinkt-notuleren/components/editor-plugins/mandataris/sidebar-insert';
 import type ZittingModel from 'frontend-gelinkt-notuleren/models/zitting';
 import DocumentInformationModal from 'frontend-gelinkt-notuleren/components/document-information-modal';
@@ -575,9 +578,11 @@ export default class AgendapointsEditController extends Component<AgendapointEdi
                 @controller={{container.controller}}
               />
             {{/if}}
-            <MandatarisSidebarInsert
-                @controller={{container.controller}}
-              />
+            {{! Mandataris insert button. It is always mounted (also when the cursor is not
+                in a decision) because the button itself disables when there is no decision
+                to link to; this keeps the component tree stable while the author moves the
+                cursor. }}
+            <MandatarisSidebarInsert @controller={{container.controller}} />
             <TemplateCommentInsert @controller={{container.controller}} />
             <LocationInsert
               @controller={{container.controller}}
