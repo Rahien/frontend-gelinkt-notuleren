@@ -33,7 +33,7 @@ export default class MandatarisSearchModalComponent extends Component {
     this.includedMandatarissen = Array.from(
       document.querySelectorAll('[data-ember-node="mandataris-view"]'),
     )
-      .map((element) => element.getAttribute('resource'))
+      .map((element) => element.getAttribute('about'))
       .filter(Boolean);
   }
 

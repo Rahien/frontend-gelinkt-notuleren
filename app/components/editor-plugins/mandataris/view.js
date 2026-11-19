@@ -2,6 +2,10 @@ import Component from '@glimmer/component';
 import { tracked } from '@glimmer/tracking';
 import { action } from '@ember/object';
 import { formatMandatarisPeriod } from 'frontend-gelinkt-notuleren/utils/mandataris-date-range';
+import {
+  createMandatarisAttrs,
+  getMandatarisDecisionUri,
+} from '../../../editor-plugins/mandataris-plugin';
 
 export default class MandatarisViewComponent extends Component {
   @tracked modalOpen = false;
@@ -59,14 +63,13 @@ export default class MandatarisViewComponent extends Component {
         tr.replaceWith(
           pos,
           pos + this.node.nodeSize,
-          schema.node('mandatarisNode', {
-            resource: mandataris.uri,
-            firstName: mandataris.firstName,
-            lastName: mandataris.lastName,
-            label: mandataris.label,
-            start: mandataris.start,
-            end: mandataris.end,
-          }),
+          schema.node(
+            'mandatarisNode',
+            createMandatarisAttrs({
+              mandataris,
+              decisionUri: getMandatarisDecisionUri(this.node),
+            }),
+          ),
         ),
       { view: this.controller.mainEditorView },
     );
