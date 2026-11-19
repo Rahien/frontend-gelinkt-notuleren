@@ -55,15 +55,15 @@ catalog:
   webpack: ^5.111.1
   zod: ^3.25.76
 overrides:
-  '@ember/test-waiters': $@ember/test-waiters
-  '@lblod/ember-rdfa-editor': $@lblod/ember-rdfa-editor
-  ember-auto-import: $ember-auto-import
+  '@ember/test-waiters': ^3.1.0
+  '@lblod/ember-rdfa-editor': link:../ember-rdfa-editor/packages/ember-rdfa-editor
+  ember-auto-import: ^2.13.1
   ember-composability-tools>@ember/render-modifiers: ^3.0.0
   ember-focus-trap: ^2.0.0
-  ember-headless-form>tracked-built-ins: $tracked-built-ins
-  ember-math-helpers: $ember-math-helpers
-  ember-truth-helpers: $ember-truth-helpers
-  tracked-toolbox: $tracked-toolbox
+  ember-headless-form>tracked-built-ins: 'catalog:'
+  ember-math-helpers: ^4.0.0
+  ember-truth-helpers: ^4.0.3
+  tracked-toolbox: 'catalog:'
 allowBuilds:
   '@parcel/watcher': true
   core-js: true

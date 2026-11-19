@@ -52,7 +52,12 @@
                     {{/if}}
                     {{! Mark references that are already in the document. The insert
                         button is disabled for these (see the footer below), which prevents
-                        the same mandatee being linked twice. }}
+                        the same mandatee being linked twice.
+
+                        This is not a realistic constraint in this case, because why would you
+                        not allow that, but it's left in as an example of what is possible in terms
+                        of local state
+                    }}
                     {{#if (this.isInserted mandataris)}}
                       <AuPill @skin='border' @icon='info-circle'>{{t
                           'mandataris-plugin.already-attached'
