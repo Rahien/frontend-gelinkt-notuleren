@@ -10,17 +10,23 @@ import {
   type Transaction,
 } from '@lblod/ember-rdfa-editor';
 import { extractPlainText } from 'frontend-gelinkt-notuleren/utils/editor-plain-text';
+import {
+  getEntityTypeColor,
+  getEntityTypeLabel,
+} from 'frontend-gelinkt-notuleren/utils/entity-types';
 
 export interface EntitySuggestion {
   start: number;
   end: number;
   type: string;
+  typeLabel?: string;
   entityText: string;
 }
 
 export interface EntityDiscoveryLabels {
   approve: string;
   reject: string;
+  getEntityTypeLabel?: (type: string, fallback?: string) => string;
 }
 
 interface EntityDiscoveryState {
@@ -75,6 +81,7 @@ function createDecorations(
 ): DecorationSet {
   const { text, positions } = extractPlainText(doc);
   const decorations: Decoration[] = [];
+  const types = [...new Set(suggestions.map(({ type }) => type))].sort();
 
   suggestions.forEach((suggestion, index) => {
     if (
@@ -114,6 +121,10 @@ function createDecorations(
     }
 
     const suggestionId = String(index);
+    const color = getEntityTypeColor(suggestion.type, types);
+    const typeLabel =
+      labels.getEntityTypeLabel?.(suggestion.type, suggestion.typeLabel) ??
+      getEntityTypeLabel(suggestion.type, suggestion.typeLabel);
     decorations.push(
       Decoration.inline(
         from,
@@ -122,6 +133,13 @@ function createDecorations(
           class: 'say-entity-suggestion',
           [SUGGESTION_ATTRIBUTE]: suggestionId,
           'data-entity-type': suggestion.type,
+          'data-entity-type-label': typeLabel,
+          style: [
+            `--say-entity-background: ${color.background}`,
+            `--say-entity-background-hover: ${color.backgroundHover}`,
+            `--say-entity-border: ${color.border}`,
+            `--say-entity-border-hover: ${color.borderHover}`,
+          ].join('; '),
         },
         { suggestion },
       ),
@@ -157,13 +175,11 @@ function showActionsFor(view: EditorView, suggestionId: string) {
     });
 }
 
-function hideActionsFor(view: EditorView, suggestionId: string) {
+function hideActions(view: EditorView) {
   view.dom
     .querySelectorAll<HTMLElement>(`.${ACTIONS_CLASS}`)
     .forEach((actions) => {
-      if (actions.dataset.entitySuggestion === suggestionId) {
-        actions.classList.remove('is-visible');
-      }
+      actions.classList.remove('is-visible');
     });
 }
 
@@ -208,6 +224,15 @@ export function entityDiscoveryPlugin(
         return value;
       },
     },
+    view() {
+      return {
+        update(view, prevState) {
+          if (prevState.doc !== view.state.doc) {
+            hideActions(view);
+          }
+        },
+      };
+    },
     props: {
       decorations(state) {
         return entityDiscoveryPluginKey.getState(state)?.decorations;
@@ -217,22 +242,26 @@ export function entityDiscoveryPlugin(
           const suggestionId = findSuggestionId(event.target);
           if (suggestionId) {
             showActionsFor(view, suggestionId);
+          } else {
+            hideActions(view);
           }
           return false;
         },
-        mouseout(view, event) {
-          const suggestionId = findSuggestionId(event.target);
-          if (!suggestionId) {
-            return false;
-          }
-          if (findSuggestionId(event.relatedTarget) !== suggestionId) {
-            hideActionsFor(view, suggestionId);
-          }
+        mouseleave(view) {
+          hideActions(view);
           return false;
         },
       },
     },
   });
+}
+
+const NO_SUGGESTIONS: EntitySuggestion[] = [];
+
+export function getEntitySuggestions(state: EditorState): EntitySuggestion[] {
+  return (
+    entityDiscoveryPluginKey.getState(state)?.suggestions ?? NO_SUGGESTIONS
+  );
 }
 
 export function setEntitySuggestions(

@@ -15,6 +15,7 @@ import {
 type Sig = {
   Args: {
     controller: SayController;
+    onDiscoveringChange?: (running: boolean) => void;
   };
 };
 
@@ -29,6 +30,8 @@ function isSuggestion(value: unknown): value is EntitySuggestion {
     typeof suggestion.end === 'number' &&
     Number.isInteger(suggestion.end) &&
     typeof suggestion.type === 'string' &&
+    (suggestion.typeLabel === undefined ||
+      typeof suggestion.typeLabel === 'string') &&
     typeof suggestion.entityText === 'string'
   );
 }
@@ -42,14 +45,15 @@ export default class DiscoverEntitiesButton extends Component<Sig> {
 
   discover = task(async () => {
     this.errorMessage = undefined;
-    const doc = this.controller.mainEditorState.doc;
-    const { text } = extractPlainText(doc);
-    if (!text.trim()) {
-      setEntitySuggestions(this.controller, []);
-      return;
-    }
-
+    this.args.onDiscoveringChange?.(true);
     try {
+      const doc = this.controller.mainEditorState.doc;
+      const { text } = extractPlainText(doc);
+      if (!text.trim()) {
+        setEntitySuggestions(this.controller, []);
+        return;
+      }
+
       const response = await fetch('/shape-ner-service/extract', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -70,6 +74,8 @@ export default class DiscoverEntitiesButton extends Component<Sig> {
       this.errorMessage =
         error instanceof Error ? error.message : 'Entity extraction failed';
       console.error(error);
+    } finally {
+      this.args.onDiscoveringChange?.(false);
     }
   });
 

@@ -179,6 +179,7 @@ import {
 } from '../../editor-plugins/mandataris-plugin';
 import { getMandatarisActionGroups } from '../../editor-plugins/mandataris-plugin/contextual-actions';
 import { entityDiscoveryPlugin } from '../../editor-plugins/entity-discovery-plugin';
+import { getEntityTypeLabel } from 'frontend-gelinkt-notuleren/utils/entity-types';
 
 const removeBlankNodes: ModelMigrationGenerator = (attrs) => {
   if (
@@ -579,6 +580,8 @@ export default class AgendapointEditorService extends Service {
       entityDiscoveryPlugin({
         approve: this.intl.t('entity-discovery.approve'),
         reject: this.intl.t('entity-discovery.reject'),
+        getEntityTypeLabel: (type, fallback) =>
+          getEntityTypeLabel(type, fallback, this.intl),
       }),
     ];
 

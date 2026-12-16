@@ -71,6 +71,7 @@ import RegulatoryStatementsSidebarInsert from 'frontend-gelinkt-notuleren/compon
 // its position in the insert menu is predictable.
 import MandatarisSidebarInsert from 'frontend-gelinkt-notuleren/components/editor-plugins/mandataris/sidebar-insert';
 import DiscoverEntitiesButton from 'frontend-gelinkt-notuleren/components/editor-plugins/entity-discovery/discover-button';
+import EntityDiscoveryLegend from 'frontend-gelinkt-notuleren/components/editor-plugins/entity-discovery/entity-legend';
 import type ZittingModel from 'frontend-gelinkt-notuleren/models/zitting';
 import DocumentInformationModal from 'frontend-gelinkt-notuleren/components/document-information-modal';
 import type { GetContextualActionGroups } from '@lblod/ember-rdfa-editor/plugins/contextual-actions';
@@ -110,6 +111,7 @@ export default class AgendapointsEditController extends Component<AgendapointEdi
   @tracked plugins?: ProsePlugin[];
   @tracked contextualActionGroupGetters?: GetContextualActionGroups;
   @tracked editorSetup = false;
+  @tracked discoveringEntities = false;
 
   get config() {
     return this.agendapointEditor.config;
@@ -148,12 +150,20 @@ export default class AgendapointsEditController extends Component<AgendapointEdi
   get isBusy() {
     // copying AP counts as busy, but should not count as 'is saving', both to display the correct
     // busy text and to allow copying to navigate to the new copy
-    return !this.editorSetup || this.copyAgendapunt.isRunning || this.isSaving;
+    return (
+      !this.editorSetup ||
+      this.copyAgendapunt.isRunning ||
+      this.discoveringEntities ||
+      this.isSaving
+    );
   }
 
   get busyText() {
     if (!this.editorSetup) {
       return this.intl.t('rdfa-editor-container.loading');
+    }
+    if (this.discoveringEntities) {
+      return this.intl.t('entity-discovery.searching');
     }
     if (this.isSaving) {
       return this.intl.t('rdfa-editor-container.saving');
@@ -162,6 +172,15 @@ export default class AgendapointsEditController extends Component<AgendapointEdi
       return this.intl.t('rdfa-editor-container.making-copy');
     }
     return '';
+  }
+
+  get busyColor(): 'blue' | undefined {
+    return this.discoveringEntities ? 'blue' : undefined;
+  }
+
+  @action
+  setDiscoveringEntities(running: boolean) {
+    this.discoveringEntities = running;
   }
 
   isNotAllowedToTrash = trackedFunction(this, async () => {
@@ -543,6 +562,7 @@ export default class AgendapointsEditController extends Component<AgendapointEdi
           @editorDocument={{this.editorDocument}}
           @busy={{this.isBusy}}
           @busyText={{this.busyText}}
+          @busyColor={{this.busyColor}}
           @schema={{this.schema}}
           @nodeViews={{this.nodeViews}}
           @plugins={{this.plugins}}
@@ -551,9 +571,15 @@ export default class AgendapointsEditController extends Component<AgendapointEdi
         >
           <:toolbar as |container|>
             <div class='au-u-margin-right-small'>
-              <DiscoverEntitiesButton @controller={{container.controller}} />
+              <DiscoverEntitiesButton
+                @controller={{container.controller}}
+                @onDiscoveringChange={{this.setDiscoveringEntities}}
+              />
             </div>
           </:toolbar>
+          <:overlay as |container|>
+            <EntityDiscoveryLegend @controller={{container.controller}} />
+          </:overlay>
           <:sidebarCollapsible as |container|>
             <InsertArticleComponent
               @controller={{container.controller}}

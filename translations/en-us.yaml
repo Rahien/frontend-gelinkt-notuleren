@@ -1013,5 +1013,13 @@ document-information-modal:
 
 entity-discovery:
   discover: Discover entities
+  searching: Searching for entities
   approve: Approve
   reject: Reject
+  legend: Legend
+  minimize-legend: Minimize legend
+  expand-legend: Expand legend
+  types:
+    person: Person
+    mandataris: Mandataris
+    organisation: Organisation
