@@ -1,0 +1,98 @@
+import Component from '@glimmer/component';
+import { tracked } from '@glimmer/tracking';
+import { task } from 'ember-concurrency';
+import perform from 'ember-concurrency/helpers/perform';
+import { on } from '@ember/modifier';
+import t from 'ember-intl/helpers/t';
+import type SayController from '@lblod/ember-rdfa-editor/core/say-controller';
+import AuIcon from '@appuniversum/ember-appuniversum/components/au-icon';
+import { extractPlainText } from 'frontend-gelinkt-notuleren/utils/editor-plain-text';
+import {
+  setEntitySuggestions,
+  type EntitySuggestion,
+} from 'frontend-gelinkt-notuleren/editor-plugins/entity-discovery-plugin';
+
+type Sig = {
+  Args: {
+    controller: SayController;
+  };
+};
+
+function isSuggestion(value: unknown): value is EntitySuggestion {
+  if (typeof value !== 'object' || value === null) {
+    return false;
+  }
+  const suggestion = value as Record<string, unknown>;
+  return (
+    typeof suggestion.start === 'number' &&
+    Number.isInteger(suggestion.start) &&
+    typeof suggestion.end === 'number' &&
+    Number.isInteger(suggestion.end) &&
+    typeof suggestion.type === 'string' &&
+    typeof suggestion.entityText === 'string'
+  );
+}
+
+export default class DiscoverEntitiesButton extends Component<Sig> {
+  @tracked errorMessage?: string;
+
+  get controller() {
+    return this.args.controller;
+  }
+
+  discover = task(async () => {
+    this.errorMessage = undefined;
+    const doc = this.controller.mainEditorState.doc;
+    const { text } = extractPlainText(doc);
+    if (!text.trim()) {
+      setEntitySuggestions(this.controller, []);
+      return;
+    }
+
+    try {
+      const response = await fetch('/shape-ner-service/extract', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text, target: 'entities' }),
+      });
+      if (!response.ok) {
+        throw new Error(`Entity extraction failed (${response.status})`);
+      }
+      const data: unknown = await response.json();
+      const suggestions = Array.isArray(data) ? data.filter(isSuggestion) : [];
+      if (this.controller.mainEditorState.doc !== doc) {
+        // The document changed while the request was in flight, so the
+        // returned character offsets no longer apply.
+        return;
+      }
+      setEntitySuggestions(this.controller, suggestions);
+    } catch (error) {
+      this.errorMessage =
+        error instanceof Error ? error.message : 'Entity extraction failed';
+      console.error(error);
+    }
+  });
+
+  <template>
+    <div class='say-toolbar__button'>
+      <button
+        type='button'
+        class='main {{if this.discover.isRunning "is-active is-disabled"}}'
+        title={{if
+          this.errorMessage
+          this.errorMessage
+          (t 'entity-discovery.discover')
+        }}
+        aria-label={{if
+          this.errorMessage
+          this.errorMessage
+          (t 'entity-discovery.discover')
+        }}
+        disabled={{this.discover.isRunning}}
+        {{on 'click' (perform this.discover)}}
+      >
+        <AuIcon @icon='search' @ariaHidden={{true}} @size='large' />
+      </button>
+    </div>
+  </template>
+}

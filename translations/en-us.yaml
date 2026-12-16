@@ -1010,3 +1010,8 @@ document-information-modal:
   decision-topic: Decision topic
   save: Save
   cancel: Cancel
+
+entity-discovery:
+  discover: Discover entities
+  approve: Approve
+  reject: Reject

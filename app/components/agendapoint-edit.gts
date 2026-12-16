@@ -70,6 +70,7 @@ import RegulatoryStatementsSidebarInsert from 'frontend-gelinkt-notuleren/compon
 // a mandatee. It is mounted explicitly (instead of through the generic widget registry) so
 // its position in the insert menu is predictable.
 import MandatarisSidebarInsert from 'frontend-gelinkt-notuleren/components/editor-plugins/mandataris/sidebar-insert';
+import DiscoverEntitiesButton from 'frontend-gelinkt-notuleren/components/editor-plugins/entity-discovery/discover-button';
 import type ZittingModel from 'frontend-gelinkt-notuleren/models/zitting';
 import DocumentInformationModal from 'frontend-gelinkt-notuleren/components/document-information-modal';
 import type { GetContextualActionGroups } from '@lblod/ember-rdfa-editor/plugins/contextual-actions';
@@ -548,6 +549,11 @@ export default class AgendapointsEditController extends Component<AgendapointEdi
           @shouldEditRdfa={{false}}
           @contextualActionGroupGetters={{this.contextualActionGroupGetters}}
         >
+          <:toolbar as |container|>
+            <div class='au-u-margin-right-small'>
+              <DiscoverEntitiesButton @controller={{container.controller}} />
+            </div>
+          </:toolbar>
           <:sidebarCollapsible as |container|>
             <InsertArticleComponent
               @controller={{container.controller}}

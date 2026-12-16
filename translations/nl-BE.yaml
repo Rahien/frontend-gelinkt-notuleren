@@ -1016,3 +1016,8 @@ document-information-modal:
   decision-topic: Besluitonderwerp
   save: Opslaan
   cancel: Annuleren
+
+entity-discovery:
+  discover: Entiteiten ontdekken
+  approve: Goedkeuren
+  reject: Afwijzen

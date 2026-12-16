@@ -178,6 +178,7 @@ import {
   mandatarisModalPlugin,
 } from '../../editor-plugins/mandataris-plugin';
 import { getMandatarisActionGroups } from '../../editor-plugins/mandataris-plugin/contextual-actions';
+import { entityDiscoveryPlugin } from '../../editor-plugins/entity-discovery-plugin';
 
 const removeBlankNodes: ModelMigrationGenerator = (attrs) => {
   if (
@@ -575,6 +576,10 @@ export default class AgendapointEditorService extends Service {
       // and the contextual action all read/write this single piece of state, which is why
       // the plugin is registered here instead of the modal being local to a component.
       mandatarisModalPlugin(),
+      entityDiscoveryPlugin({
+        approve: this.intl.t('entity-discovery.approve'),
+        reject: this.intl.t('entity-discovery.reject'),
+      }),
     ];
 
     // The autofiller plugin messes with the headless editor by appending a transaction just
