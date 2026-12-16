@@ -1014,8 +1014,11 @@ document-information-modal:
 entity-discovery:
   discover: Discover entities
   searching: Searching for entities
-  approve: Approve
-  reject: Reject
+  suggested-entity: Suggested entity
+  entity-type: Entity type
+  entity-text: Discovered text
+  accept: accept
+  reject: reject
   legend: Legend
   minimize-legend: Minimize legend
   expand-legend: Expand legend

@@ -38,6 +38,7 @@
   background-color: var(--say-entity-background);
   border-bottom: 0.2rem dotted var(--say-entity-border);
   border-radius: 0.2rem;
+  cursor: pointer;
   padding-bottom: 0.1rem;
   transition: background-color var(--au-transition);
 
@@ -140,50 +141,6 @@
   background-color: var(--say-entity-background);
   border: 0.2rem solid var(--say-entity-border);
   border-radius: 0.2rem;
-}
-
-.say-entity-suggestion__actions {
-  display: none;
-  margin-left: 0.2rem;
-  vertical-align: middle;
-
-  &.is-visible {
-    display: inline-flex;
-    gap: 0.2rem;
-  }
-}
-
-.say-entity-suggestion__action {
-  appearance: none;
-  border: 0;
-  border-radius: 50%;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 1.2rem;
-  line-height: 1;
-  height: 1.8rem;
-  width: 1.8rem;
-  padding: 0;
-
-  &--approve {
-    background-color: var(--au-green-300);
-    color: var(--au-green-700);
-
-    &:hover {
-      background-color: var(--au-green-400);
-    }
-  }
-
-  &--reject {
-    background-color: var(--au-red-300);
-    color: var(--au-red-700);
-
-    &:hover {
-      background-color: var(--au-red-400);
-    }
-  }
 }
 
 .au-c-rdfa-publication-holder {

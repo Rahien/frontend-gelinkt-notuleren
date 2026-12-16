@@ -72,6 +72,11 @@ import RegulatoryStatementsSidebarInsert from 'frontend-gelinkt-notuleren/compon
 import MandatarisSidebarInsert from 'frontend-gelinkt-notuleren/components/editor-plugins/mandataris/sidebar-insert';
 import DiscoverEntitiesButton from 'frontend-gelinkt-notuleren/components/editor-plugins/entity-discovery/discover-button';
 import EntityDiscoveryLegend from 'frontend-gelinkt-notuleren/components/editor-plugins/entity-discovery/entity-legend';
+import EntitySuggestionModal from 'frontend-gelinkt-notuleren/components/editor-plugins/entity-discovery/entity-suggestion-modal';
+import {
+  getSelectedEntitySuggestion,
+  setSelectedEntitySuggestion,
+} from 'frontend-gelinkt-notuleren/editor-plugins/entity-discovery-plugin';
 import type ZittingModel from 'frontend-gelinkt-notuleren/models/zitting';
 import DocumentInformationModal from 'frontend-gelinkt-notuleren/components/document-information-modal';
 import type { GetContextualActionGroups } from '@lblod/ember-rdfa-editor/plugins/contextual-actions';
@@ -181,6 +186,20 @@ export default class AgendapointsEditController extends Component<AgendapointEdi
   @action
   setDiscoveringEntities(running: boolean) {
     this.discoveringEntities = running;
+  }
+
+  get selectedEntitySuggestion() {
+    if (!this.controller) {
+      return null;
+    }
+    return getSelectedEntitySuggestion(this.controller.mainEditorState);
+  }
+
+  @action
+  closeEntitySuggestionModal() {
+    if (this.controller) {
+      setSelectedEntitySuggestion(this.controller, null);
+    }
   }
 
   isNotAllowedToTrash = trackedFunction(this, async () => {
@@ -546,6 +565,13 @@ export default class AgendapointsEditController extends Component<AgendapointEdi
         >{{t 'multiple-edit-modal.cancel'}}</AuButton>
       </Modal.Footer>
     </AuModal>
+
+    {{#if this.selectedEntitySuggestion}}
+      <EntitySuggestionModal
+        @suggestion={{this.selectedEntitySuggestion}}
+        @onClose={{this.closeEntitySuggestionModal}}
+      />
+    {{/if}}
 
     <div
       class='au-c-body-container au-c-body-container--scroll'

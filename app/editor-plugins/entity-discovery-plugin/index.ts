@@ -4,7 +4,6 @@ import {
   PluginKey,
   ProsePlugin,
   type EditorState,
-  type EditorView,
   type PNode,
   type SayController,
   type Transaction,
@@ -24,55 +23,25 @@ export interface EntitySuggestion {
 }
 
 export interface EntityDiscoveryLabels {
-  approve: string;
-  reject: string;
   getEntityTypeLabel?: (type: string, fallback?: string) => string;
 }
 
 interface EntityDiscoveryState {
   suggestions: EntitySuggestion[];
   decorations: DecorationSet;
+  selectedSuggestion: EntitySuggestion | null;
 }
 
 interface EntityDiscoveryMeta {
-  suggestions: EntitySuggestion[];
+  suggestions?: EntitySuggestion[];
+  selectedSuggestion?: EntitySuggestion | null;
 }
 
 const SUGGESTION_ATTRIBUTE = 'data-entity-suggestion';
-const ACTIONS_CLASS = 'say-entity-suggestion__actions';
 
 export const entityDiscoveryPluginKey = new PluginKey<EntityDiscoveryState>(
   'entity-discovery-plugin',
 );
-
-function createActionsElement(
-  suggestionId: string,
-  labels: EntityDiscoveryLabels,
-): HTMLElement {
-  const container = document.createElement('span');
-  container.className = ACTIONS_CLASS;
-  container.dataset.entitySuggestion = suggestionId;
-  container.contentEditable = 'false';
-
-  const approve = document.createElement('button');
-  approve.type = 'button';
-  approve.className =
-    'say-entity-suggestion__action say-entity-suggestion__action--approve';
-  approve.title = labels.approve;
-  approve.setAttribute('aria-label', labels.approve);
-  approve.textContent = '✓';
-
-  const reject = document.createElement('button');
-  reject.type = 'button';
-  reject.className =
-    'say-entity-suggestion__action say-entity-suggestion__action--reject';
-  reject.title = labels.reject;
-  reject.setAttribute('aria-label', labels.reject);
-  reject.textContent = '×';
-
-  container.append(approve, reject);
-  return container;
-}
 
 function createDecorations(
   doc: PNode,
@@ -126,29 +95,17 @@ function createDecorations(
       labels.getEntityTypeLabel?.(suggestion.type, suggestion.typeLabel) ??
       getEntityTypeLabel(suggestion.type, suggestion.typeLabel);
     decorations.push(
-      Decoration.inline(
-        from,
-        to,
-        {
-          class: 'say-entity-suggestion',
-          [SUGGESTION_ATTRIBUTE]: suggestionId,
-          'data-entity-type': suggestion.type,
-          'data-entity-type-label': typeLabel,
-          style: [
-            `--say-entity-background: ${color.background}`,
-            `--say-entity-background-hover: ${color.backgroundHover}`,
-            `--say-entity-border: ${color.border}`,
-            `--say-entity-border-hover: ${color.borderHover}`,
-          ].join('; '),
-        },
-        { suggestion },
-      ),
-      Decoration.widget(to, () => createActionsElement(suggestionId, labels), {
-        side: 1,
-        ignoreSelection: true,
-        stopEvent: (event) =>
-          event.type === 'mousedown' || event.type === 'click',
-        key: `entity-suggestion-actions-${suggestionId}-${from}-${to}`,
+      Decoration.inline(from, to, {
+        class: 'say-entity-suggestion',
+        [SUGGESTION_ATTRIBUTE]: suggestionId,
+        'data-entity-type': suggestion.type,
+        'data-entity-type-label': typeLabel,
+        style: [
+          `--say-entity-background: ${color.background}`,
+          `--say-entity-background-hover: ${color.backgroundHover}`,
+          `--say-entity-border: ${color.border}`,
+          `--say-entity-border-hover: ${color.borderHover}`,
+        ].join('; '),
       }),
     );
   });
@@ -164,25 +121,6 @@ function findSuggestionId(target: EventTarget | null): string | null {
   return element?.dataset.entitySuggestion ?? null;
 }
 
-function showActionsFor(view: EditorView, suggestionId: string) {
-  view.dom
-    .querySelectorAll<HTMLElement>(`.${ACTIONS_CLASS}`)
-    .forEach((actions) => {
-      actions.classList.toggle(
-        'is-visible',
-        actions.dataset.entitySuggestion === suggestionId,
-      );
-    });
-}
-
-function hideActions(view: EditorView) {
-  view.dom
-    .querySelectorAll<HTMLElement>(`.${ACTIONS_CLASS}`)
-    .forEach((actions) => {
-      actions.classList.remove('is-visible');
-    });
-}
-
 export function entityDiscoveryPlugin(
   labels: EntityDiscoveryLabels,
 ): ProsePlugin<EntityDiscoveryState> {
@@ -193,6 +131,7 @@ export function entityDiscoveryPlugin(
         return {
           suggestions: [],
           decorations: DecorationSet.empty,
+          selectedSuggestion: null,
         };
       },
       apply(
@@ -204,7 +143,7 @@ export function entityDiscoveryPlugin(
         const meta = tr.getMeta(entityDiscoveryPluginKey) as
           | EntityDiscoveryMeta
           | undefined;
-        if (meta) {
+        if (meta && 'suggestions' in meta && meta.suggestions) {
           return {
             suggestions: meta.suggestions,
             decorations: createDecorations(
@@ -212,6 +151,13 @@ export function entityDiscoveryPlugin(
               meta.suggestions,
               labels,
             ),
+            selectedSuggestion: null,
+          };
+        }
+        if (meta && 'selectedSuggestion' in meta) {
+          return {
+            ...value,
+            selectedSuggestion: meta.selectedSuggestion ?? null,
           };
         }
         if (tr.docChanged) {
@@ -219,36 +165,33 @@ export function entityDiscoveryPlugin(
           return {
             suggestions: [],
             decorations: DecorationSet.empty,
+            selectedSuggestion: null,
           };
         }
         return value;
       },
-    },
-    view() {
-      return {
-        update(view, prevState) {
-          if (prevState.doc !== view.state.doc) {
-            hideActions(view);
-          }
-        },
-      };
     },
     props: {
       decorations(state) {
         return entityDiscoveryPluginKey.getState(state)?.decorations;
       },
       handleDOMEvents: {
-        mouseover(view, event) {
+        click(view, event) {
           const suggestionId = findSuggestionId(event.target);
-          if (suggestionId) {
-            showActionsFor(view, suggestionId);
-          } else {
-            hideActions(view);
+          if (!suggestionId) {
+            return false;
           }
-          return false;
-        },
-        mouseleave(view) {
-          hideActions(view);
+          const suggestions =
+            entityDiscoveryPluginKey.getState(view.state)?.suggestions ?? [];
+          const suggestion = suggestions[Number(suggestionId)];
+          if (!suggestion) {
+            return false;
+          }
+          view.dispatch(
+            view.state.tr.setMeta(entityDiscoveryPluginKey, {
+              selectedSuggestion: suggestion,
+            } satisfies EntityDiscoveryMeta),
+          );
           return false;
         },
       },
@@ -264,6 +207,12 @@ export function getEntitySuggestions(state: EditorState): EntitySuggestion[] {
   );
 }
 
+export function getSelectedEntitySuggestion(
+  state: EditorState,
+): EntitySuggestion | null {
+  return entityDiscoveryPluginKey.getState(state)?.selectedSuggestion ?? null;
+}
+
 export function setEntitySuggestions(
   controller: SayController,
   suggestions: EntitySuggestion[],
@@ -272,6 +221,19 @@ export function setEntitySuggestions(
     (tr) =>
       tr.setMeta(entityDiscoveryPluginKey, {
         suggestions,
+      } satisfies EntityDiscoveryMeta),
+    { view: controller.mainEditorView },
+  );
+}
+
+export function setSelectedEntitySuggestion(
+  controller: SayController,
+  suggestion: EntitySuggestion | null,
+) {
+  controller.withTransaction(
+    (tr) =>
+      tr.setMeta(entityDiscoveryPluginKey, {
+        selectedSuggestion: suggestion,
       } satisfies EntityDiscoveryMeta),
     { view: controller.mainEditorView },
   );

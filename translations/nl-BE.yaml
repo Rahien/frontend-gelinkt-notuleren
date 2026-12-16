@@ -1020,8 +1020,11 @@ document-information-modal:
 entity-discovery:
   discover: Entiteiten ontdekken
   searching: Entiteiten zoeken
-  approve: Goedkeuren
-  reject: Afwijzen
+  suggested-entity: Gesuggereerde entiteit
+  entity-type: Entiteitstype
+  entity-text: Gevonden tekst
+  accept: accepteren
+  reject: weigeren
   legend: Legende
   minimize-legend: Legende minimaliseren
   expand-legend: Legende uitklappen

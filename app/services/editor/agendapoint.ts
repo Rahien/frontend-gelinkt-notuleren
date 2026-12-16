@@ -578,8 +578,6 @@ export default class AgendapointEditorService extends Service {
       // the plugin is registered here instead of the modal being local to a component.
       mandatarisModalPlugin(),
       entityDiscoveryPlugin({
-        approve: this.intl.t('entity-discovery.approve'),
-        reject: this.intl.t('entity-discovery.reject'),
         getEntityTypeLabel: (type, fallback) =>
           getEntityTypeLabel(type, fallback, this.intl),
       }),
