@@ -14,12 +14,28 @@ import {
   getEntityTypeLabel,
 } from 'frontend-gelinkt-notuleren/utils/entity-types';
 
+export interface EntityRelationTarget {
+  entityId?: string;
+  uri?: string;
+  start?: number;
+  end?: number;
+  entityText?: string;
+}
+
+export interface EntityRelation {
+  predicate: string;
+  object: EntityRelationTarget;
+}
+
 export interface EntitySuggestion {
+  id?: string;
+  uri?: string;
   start: number;
   end: number;
   type: string;
   typeLabel?: string;
   entityText: string;
+  relations?: EntityRelation[];
 }
 
 export interface EntityDiscoveryLabels {
@@ -30,11 +46,13 @@ interface EntityDiscoveryState {
   suggestions: EntitySuggestion[];
   decorations: DecorationSet;
   selectedSuggestion: EntitySuggestion | null;
+  turtle: string;
 }
 
 interface EntityDiscoveryMeta {
   suggestions?: EntitySuggestion[];
   selectedSuggestion?: EntitySuggestion | null;
+  turtle?: string;
 }
 
 const SUGGESTION_ATTRIBUTE = 'data-entity-suggestion';
@@ -132,6 +150,7 @@ export function entityDiscoveryPlugin(
           suggestions: [],
           decorations: DecorationSet.empty,
           selectedSuggestion: null,
+          turtle: '',
         };
       },
       apply(
@@ -152,6 +171,7 @@ export function entityDiscoveryPlugin(
               labels,
             ),
             selectedSuggestion: null,
+            turtle: meta.turtle ?? '',
           };
         }
         if (meta && 'selectedSuggestion' in meta) {
@@ -166,6 +186,7 @@ export function entityDiscoveryPlugin(
             suggestions: [],
             decorations: DecorationSet.empty,
             selectedSuggestion: null,
+            turtle: '',
           };
         }
         return value;
@@ -213,14 +234,20 @@ export function getSelectedEntitySuggestion(
   return entityDiscoveryPluginKey.getState(state)?.selectedSuggestion ?? null;
 }
 
+export function getEntityDiscoveryTurtle(state: EditorState): string {
+  return entityDiscoveryPluginKey.getState(state)?.turtle ?? '';
+}
+
 export function setEntitySuggestions(
   controller: SayController,
   suggestions: EntitySuggestion[],
+  turtle = '',
 ) {
   controller.withTransaction(
     (tr) =>
       tr.setMeta(entityDiscoveryPluginKey, {
         suggestions,
+        turtle,
       } satisfies EntityDiscoveryMeta),
     { view: controller.mainEditorView },
   );

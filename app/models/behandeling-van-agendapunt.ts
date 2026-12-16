@@ -27,6 +27,7 @@ export default class BehandelingVanAgendapunt extends Model {
 
   @service declare store: Store;
 
+  @attr uri?: string;
   @attr openbaar?: boolean;
   @attr afgeleidUit?: string;
   @attr('string') gevolg?: string;

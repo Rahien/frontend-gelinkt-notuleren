@@ -14,6 +14,7 @@ import { action } from '@ember/object';
 type Sig = {
   Args: {
     suggestion: EntitySuggestion;
+    turtle?: string;
     onClose: () => void;
   };
 };
@@ -31,7 +32,11 @@ export default class EntitySuggestionModal extends Component<Sig> {
 
   @action
   accept() {
-    console.log('Entity suggestion accepted:', this.args.suggestion);
+    console.log(
+      'Entity suggestion accepted:',
+      this.args.suggestion,
+      this.args.turtle,
+    );
     this.args.onClose();
   }
 

@@ -7,8 +7,11 @@ import t from 'ember-intl/helpers/t';
 import type SayController from '@lblod/ember-rdfa-editor/core/say-controller';
 import AuIcon from '@appuniversum/ember-appuniversum/components/au-icon';
 import { extractPlainText } from 'frontend-gelinkt-notuleren/utils/editor-plain-text';
+import type { EntityDiscoveryContext } from 'frontend-gelinkt-notuleren/utils/entity-discovery-context';
 import {
   setEntitySuggestions,
+  type EntityRelation,
+  type EntityRelationTarget,
   type EntitySuggestion,
 } from 'frontend-gelinkt-notuleren/editor-plugins/entity-discovery-plugin';
 
@@ -16,8 +19,44 @@ type Sig = {
   Args: {
     controller: SayController;
     onDiscoveringChange?: (running: boolean) => void;
+    getContext?: () => Promise<EntityDiscoveryContext[]>;
   };
 };
+
+function isOptionalString(value: unknown): value is string | undefined {
+  return value === undefined || typeof value === 'string';
+}
+
+function isOptionalInteger(value: unknown): value is number | undefined {
+  return (
+    value === undefined ||
+    (typeof value === 'number' && Number.isInteger(value))
+  );
+}
+
+function isRelationTarget(value: unknown): value is EntityRelationTarget {
+  if (typeof value !== 'object' || value === null) {
+    return false;
+  }
+  const target = value as Record<string, unknown>;
+  return (
+    isOptionalString(target.entityId) &&
+    isOptionalString(target.uri) &&
+    isOptionalInteger(target.start) &&
+    isOptionalInteger(target.end) &&
+    isOptionalString(target.entityText)
+  );
+}
+
+function isRelation(value: unknown): value is EntityRelation {
+  if (typeof value !== 'object' || value === null) {
+    return false;
+  }
+  const relation = value as Record<string, unknown>;
+  return (
+    typeof relation.predicate === 'string' && isRelationTarget(relation.object)
+  );
+}
 
 function isSuggestion(value: unknown): value is EntitySuggestion {
   if (typeof value !== 'object' || value === null) {
@@ -25,6 +64,8 @@ function isSuggestion(value: unknown): value is EntitySuggestion {
   }
   const suggestion = value as Record<string, unknown>;
   return (
+    isOptionalString(suggestion.id) &&
+    isOptionalString(suggestion.uri) &&
     typeof suggestion.start === 'number' &&
     Number.isInteger(suggestion.start) &&
     typeof suggestion.end === 'number' &&
@@ -32,7 +73,10 @@ function isSuggestion(value: unknown): value is EntitySuggestion {
     typeof suggestion.type === 'string' &&
     (suggestion.typeLabel === undefined ||
       typeof suggestion.typeLabel === 'string') &&
-    typeof suggestion.entityText === 'string'
+    typeof suggestion.entityText === 'string' &&
+    (suggestion.relations === undefined ||
+      (Array.isArray(suggestion.relations) &&
+        suggestion.relations.every(isRelation)))
   );
 }
 
@@ -54,22 +98,39 @@ export default class DiscoverEntitiesButton extends Component<Sig> {
         return;
       }
 
+      const context = await this.args.getContext?.();
+      const requestBody: Record<string, unknown> = {
+        text,
+        target: 'entities',
+      };
+      if (context && context.length) {
+        requestBody.context = context;
+      }
       const response = await fetch('/shape-ner-service/extract', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text, target: 'entities' }),
+        body: JSON.stringify(requestBody),
       });
       if (!response.ok) {
         throw new Error(`Entity extraction failed (${response.status})`);
       }
       const data: unknown = await response.json();
-      const suggestions = Array.isArray(data) ? data.filter(isSuggestion) : [];
+      if (typeof data !== 'object' || data === null) {
+        throw new Error('Unexpected entity extraction response');
+      }
+      const extraction = data as Record<string, unknown>;
+      if (!Array.isArray(extraction.entities)) {
+        throw new Error('Unexpected entity extraction response');
+      }
+      const suggestions = extraction.entities.filter(isSuggestion);
+      const turtle =
+        typeof extraction.turtle === 'string' ? extraction.turtle : '';
       if (this.controller.mainEditorState.doc !== doc) {
         // The document changed while the request was in flight, so the
         // returned character offsets no longer apply.
         return;
       }
-      setEntitySuggestions(this.controller, suggestions);
+      setEntitySuggestions(this.controller, suggestions, turtle);
     } catch (error) {
       this.errorMessage =
         error instanceof Error ? error.message : 'Entity extraction failed';

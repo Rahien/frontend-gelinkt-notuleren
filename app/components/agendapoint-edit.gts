@@ -74,9 +74,16 @@ import DiscoverEntitiesButton from 'frontend-gelinkt-notuleren/components/editor
 import EntityDiscoveryLegend from 'frontend-gelinkt-notuleren/components/editor-plugins/entity-discovery/entity-legend';
 import EntitySuggestionModal from 'frontend-gelinkt-notuleren/components/editor-plugins/entity-discovery/entity-suggestion-modal';
 import {
+  getEntityDiscoveryTurtle,
   getSelectedEntitySuggestion,
   setSelectedEntitySuggestion,
 } from 'frontend-gelinkt-notuleren/editor-plugins/entity-discovery-plugin';
+import {
+  BEHANDELING_SHAPE_URI,
+  BESLUIT_SHAPE_URI,
+  findBesluitUri,
+  type EntityDiscoveryContext,
+} from 'frontend-gelinkt-notuleren/utils/entity-discovery-context';
 import type ZittingModel from 'frontend-gelinkt-notuleren/models/zitting';
 import DocumentInformationModal from 'frontend-gelinkt-notuleren/components/document-information-modal';
 import type { GetContextualActionGroups } from '@lblod/ember-rdfa-editor/plugins/contextual-actions';
@@ -193,6 +200,39 @@ export default class AgendapointsEditController extends Component<AgendapointEdi
       return null;
     }
     return getSelectedEntitySuggestion(this.controller.mainEditorState);
+  }
+
+  get entityDiscoveryTurtle() {
+    if (!this.controller) {
+      return '';
+    }
+    return getEntityDiscoveryTurtle(this.controller.mainEditorState);
+  }
+
+  @action
+  async getEntityDiscoveryContext(): Promise<EntityDiscoveryContext[]> {
+    const context: EntityDiscoveryContext[] = [];
+    try {
+      const behandelingen = await this.store.query<BehandelingVanAgendapunt>(
+        'behandeling-van-agendapunt',
+        {
+          'filter[document-container][:id:]': this.documentContainer.id,
+        },
+      );
+      const uri = behandelingen[0]?.uri;
+      if (uri) {
+        context.push({ uri, shape: BEHANDELING_SHAPE_URI });
+      }
+    } catch (error) {
+      console.error('Could not load behandeling context', error);
+    }
+    const besluitUri = this.controller
+      ? findBesluitUri(this.controller.mainEditorState)
+      : undefined;
+    if (besluitUri) {
+      context.push({ uri: besluitUri, shape: BESLUIT_SHAPE_URI });
+    }
+    return context;
   }
 
   @action
@@ -569,6 +609,7 @@ export default class AgendapointsEditController extends Component<AgendapointEdi
     {{#if this.selectedEntitySuggestion}}
       <EntitySuggestionModal
         @suggestion={{this.selectedEntitySuggestion}}
+        @turtle={{this.entityDiscoveryTurtle}}
         @onClose={{this.closeEntitySuggestionModal}}
       />
     {{/if}}
@@ -600,6 +641,7 @@ export default class AgendapointsEditController extends Component<AgendapointEdi
               <DiscoverEntitiesButton
                 @controller={{container.controller}}
                 @onDiscoveringChange={{this.setDiscoveringEntities}}
+                @getContext={{this.getEntityDiscoveryContext}}
               />
             </div>
           </:toolbar>
