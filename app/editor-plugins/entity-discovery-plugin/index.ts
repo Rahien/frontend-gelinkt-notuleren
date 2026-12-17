@@ -524,7 +524,7 @@ function createMarkerElement(
   if (kind === 'start') {
     element.textContent = `▸ ${marker.label}`;
   } else {
-    element.textContent = '◂';
+    element.textContent = `◂ ${marker.label.charAt(0)}`;
     element.setAttribute('aria-label', marker.label);
   }
   element.addEventListener('mousedown', (event) => {

@@ -120,10 +120,12 @@
 
 .say-entity-marker--end {
   margin-left: 0.2rem;
-  padding: 0 0.2rem;
-  border-radius: 0.2rem;
-  background-color: var(--say-entity-border);
-  color: var(--au-white);
+  padding: 0.1rem 0.4rem;
+  border: 0.1rem solid var(--say-entity-border);
+  border-radius: 0.3rem;
+  background-color: var(--say-entity-background);
+  color: var(--au-gray-900);
+  font-weight: 500;
 }
 
 .say-entity-tooltip {
