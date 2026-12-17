@@ -10,6 +10,7 @@ const TYPE_TRANSLATION_KEYS: Record<string, string> = {
 
 export interface EntityTypeColor {
   background: string;
+  backgroundSoft: string;
   backgroundHover: string;
   border: string;
   borderHover: string;
@@ -45,6 +46,7 @@ export function getEntityTypeColor(
   const hue = (((index < 0 ? 0 : index) * 137.508 + 205) % 360).toFixed(1);
   return {
     background: `hsl(${hue}, 80%, 85%)`,
+    backgroundSoft: `hsla(${hue}, 80%, 85%, 55%)`,
     backgroundHover: `hsl(${hue}, 80%, 75%)`,
     border: `hsl(${hue}, 70%, 45%)`,
     borderHover: `hsl(${hue}, 75%, 35%)`,

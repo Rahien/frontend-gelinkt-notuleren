@@ -72,11 +72,13 @@ import RegulatoryStatementsSidebarInsert from 'frontend-gelinkt-notuleren/compon
 import MandatarisSidebarInsert from 'frontend-gelinkt-notuleren/components/editor-plugins/mandataris/sidebar-insert';
 import DiscoverEntitiesButton from 'frontend-gelinkt-notuleren/components/editor-plugins/entity-discovery/discover-button';
 import EntityDiscoveryLegend from 'frontend-gelinkt-notuleren/components/editor-plugins/entity-discovery/entity-legend';
+import EntityDiscoveryOverlay from 'frontend-gelinkt-notuleren/components/editor-plugins/entity-discovery/entity-discovery-overlay';
 import EntitySuggestionModal from 'frontend-gelinkt-notuleren/components/editor-plugins/entity-discovery/entity-suggestion-modal';
 import {
   getEntityDiscoveryTurtle,
-  getSelectedEntitySuggestion,
-  setSelectedEntitySuggestion,
+  getEntitySuggestions,
+  getSelectedEntityUnit,
+  setSelectedEntityUnit,
 } from 'frontend-gelinkt-notuleren/editor-plugins/entity-discovery-plugin';
 import {
   BEHANDELING_SHAPE_URI,
@@ -195,11 +197,20 @@ export default class AgendapointsEditController extends Component<AgendapointEdi
     this.discoveringEntities = running;
   }
 
-  get selectedEntitySuggestion() {
+  get selectedEntityUnit() {
     if (!this.controller) {
       return null;
     }
-    return getSelectedEntitySuggestion(this.controller.mainEditorState);
+    return getSelectedEntityUnit(this.controller.mainEditorState);
+  }
+
+  get entityDiscoveryTypes() {
+    if (!this.controller) {
+      return [];
+    }
+    return getEntitySuggestions(this.controller.mainEditorState).map(
+      ({ type }) => type,
+    );
   }
 
   get entityDiscoveryTurtle() {
@@ -238,7 +249,7 @@ export default class AgendapointsEditController extends Component<AgendapointEdi
   @action
   closeEntitySuggestionModal() {
     if (this.controller) {
-      setSelectedEntitySuggestion(this.controller, null);
+      setSelectedEntityUnit(this.controller, null);
     }
   }
 
@@ -606,9 +617,10 @@ export default class AgendapointsEditController extends Component<AgendapointEdi
       </Modal.Footer>
     </AuModal>
 
-    {{#if this.selectedEntitySuggestion}}
+    {{#if this.selectedEntityUnit}}
       <EntitySuggestionModal
-        @suggestion={{this.selectedEntitySuggestion}}
+        @unit={{this.selectedEntityUnit}}
+        @types={{this.entityDiscoveryTypes}}
         @turtle={{this.entityDiscoveryTurtle}}
         @onClose={{this.closeEntitySuggestionModal}}
       />
@@ -647,6 +659,7 @@ export default class AgendapointsEditController extends Component<AgendapointEdi
           </:toolbar>
           <:overlay as |container|>
             <EntityDiscoveryLegend @controller={{container.controller}} />
+            <EntityDiscoveryOverlay @controller={{container.controller}} />
           </:overlay>
           <:sidebarCollapsible as |container|>
             <InsertArticleComponent

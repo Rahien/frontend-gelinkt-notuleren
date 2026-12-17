@@ -1023,6 +1023,10 @@ entity-discovery:
   suggested-entity: Gesuggereerde entiteit
   entity-type: Entiteitstype
   entity-text: Gevonden tekst
+  members: Leden
+  relations: Relaties
+  overlapping-suggestions: Overlappende suggesties
+  close: Sluiten
   accept: accepteren
   reject: weigeren
   legend: Legende

@@ -23,13 +23,14 @@ type Sig = {
   };
 };
 
-function isOptionalString(value: unknown): value is string | undefined {
-  return value === undefined || typeof value === 'string';
+function isOptionalString(value: unknown): value is string | null | undefined {
+  return value === undefined || value === null || typeof value === 'string';
 }
 
-function isOptionalInteger(value: unknown): value is number | undefined {
+function isOptionalInteger(value: unknown): value is number | null | undefined {
   return (
     value === undefined ||
+    value === null ||
     (typeof value === 'number' && Number.isInteger(value))
   );
 }

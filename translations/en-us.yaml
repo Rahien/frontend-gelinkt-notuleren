@@ -1017,6 +1017,10 @@ entity-discovery:
   suggested-entity: Suggested entity
   entity-type: Entity type
   entity-text: Discovered text
+  members: Members
+  relations: Relations
+  overlapping-suggestions: Overlapping suggestions
+  close: Close
   accept: accept
   reject: reject
   legend: Legend
