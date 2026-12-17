@@ -71,7 +71,6 @@ import RegulatoryStatementsSidebarInsert from 'frontend-gelinkt-notuleren/compon
 // its position in the insert menu is predictable.
 import MandatarisSidebarInsert from 'frontend-gelinkt-notuleren/components/editor-plugins/mandataris/sidebar-insert';
 import DiscoverEntitiesButton from 'frontend-gelinkt-notuleren/components/editor-plugins/entity-discovery/discover-button';
-import EntityDiscoveryLegend from 'frontend-gelinkt-notuleren/components/editor-plugins/entity-discovery/entity-legend';
 import EntityDiscoveryOverlay from 'frontend-gelinkt-notuleren/components/editor-plugins/entity-discovery/entity-discovery-overlay';
 import EntitySuggestionModal from 'frontend-gelinkt-notuleren/components/editor-plugins/entity-discovery/entity-suggestion-modal';
 import {
@@ -658,7 +657,6 @@ export default class AgendapointsEditController extends Component<AgendapointEdi
             </div>
           </:toolbar>
           <:overlay as |container|>
-            <EntityDiscoveryLegend @controller={{container.controller}} />
             <EntityDiscoveryOverlay @controller={{container.controller}} />
           </:overlay>
           <:sidebarCollapsible as |container|>

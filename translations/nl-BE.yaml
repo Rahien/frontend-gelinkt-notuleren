@@ -1029,9 +1029,6 @@ entity-discovery:
   close: Sluiten
   accept: accepteren
   reject: weigeren
-  legend: Legende
-  minimize-legend: Legende minimaliseren
-  expand-legend: Legende uitklappen
   types:
     person: Persoon
     mandataris: Mandataris

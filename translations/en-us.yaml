@@ -1023,9 +1023,6 @@ entity-discovery:
   close: Close
   accept: accept
   reject: reject
-  legend: Legend
-  minimize-legend: Minimize legend
-  expand-legend: Expand legend
   types:
     person: Person
     mandataris: Mandataris

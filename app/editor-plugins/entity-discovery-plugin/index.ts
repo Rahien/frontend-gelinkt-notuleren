@@ -17,8 +17,6 @@ import {
 } from 'frontend-gelinkt-notuleren/utils/entity-types';
 import {
   buildEntityUnits,
-  findUnitsAtOffset,
-  getUnitSpans,
   type EntitySuggestion,
   type EntityUnit,
   type EntityUnitMember,
@@ -40,6 +38,7 @@ export interface EntityDiscoveryLabels {
 
 export interface EntityTooltip {
   unit: EntityUnit;
+  suggestion: EntitySuggestion;
   x: number;
   y: number;
 }
@@ -51,7 +50,7 @@ export interface EntityClickStack {
 }
 
 interface EntityTooltipState {
-  unitId: string;
+  targetId: string;
   x: number;
   y: number;
 }
@@ -67,7 +66,8 @@ interface EntityDiscoveryState {
   units: EntityUnit[];
   decorations: DecorationSet;
   selectedUnit: EntityUnit | null;
-  hoveredUnitId: string | null;
+  selectedTargetId: string | null;
+  hoveredTargetId: string | null;
   tooltip: EntityTooltipState | null;
   stack: EntityClickStackState | null;
   turtle: string;
@@ -76,15 +76,16 @@ interface EntityDiscoveryState {
 interface EntityDiscoveryMeta {
   suggestions?: EntitySuggestion[];
   selectedUnit?: EntityUnit | null;
-  hoveredUnitId?: string | null;
+  selectedTargetId?: string | null;
+  hoveredTargetId?: string | null;
   tooltip?: EntityTooltipState | null;
   stack?: EntityClickStackState | null;
   turtle?: string;
 }
 
 interface DecorationOptions {
-  hoveredUnitId: string | null;
-  selectedUnitId: string | null;
+  hoveredTargetId: string | null;
+  selectedTargetId: string | null;
   dimOthers: boolean;
 }
 
@@ -127,11 +128,18 @@ interface MarkerEvent {
   side: number;
 }
 
+interface HighlightSegment {
+  span: MarkerSpan;
+  from: number;
+  to: number;
+}
+
 type EntityDiscoveryBaseState = Omit<EntityDiscoveryState, 'decorations'>;
 
 const UNIT_ATTRIBUTE = 'data-entity-unit';
 const MEMBER_ATTRIBUTE = 'data-entity-member';
 const MARKER_ATTRIBUTE = 'data-entity-marker';
+const TARGET_ATTRIBUTE = 'data-entity-target';
 
 export const entityDiscoveryPluginKey = new PluginKey<EntityDiscoveryState>(
   'entity-discovery-plugin',
@@ -155,6 +163,62 @@ function colorStyle(color: EntityTypeColor): string {
     `--say-entity-border: ${color.border}`,
     `--say-entity-border-hover: ${color.borderHover}`,
   ].join('; ');
+}
+
+interface ResolvedTarget {
+  unit: EntityUnit;
+  role: 'root' | EntityUnitMemberRole;
+  member?: EntityUnitMember;
+  suggestion: EntitySuggestion;
+}
+
+function rootTargetId(unit: EntityUnit): string {
+  return `${unit.id}:root`;
+}
+
+function memberTargetId(unit: EntityUnit, member: EntityUnitMember): string {
+  return `${unit.id}:${member.role}:${member.index}`;
+}
+
+function markerSpanTargetId(span: MarkerSpan): string {
+  return span.member
+    ? memberTargetId(span.unit, span.member)
+    : rootTargetId(span.unit);
+}
+
+function findTargetByKey(
+  units: EntityUnit[],
+  targetId: string,
+): ResolvedTarget | null {
+  for (const unit of units) {
+    if (rootTargetId(unit) === targetId) {
+      return { unit, role: 'root', suggestion: unit.root };
+    }
+    for (const member of unit.members) {
+      if (memberTargetId(unit, member) === targetId) {
+        return {
+          unit,
+          role: member.role,
+          member,
+          suggestion: member.suggestion,
+        };
+      }
+    }
+  }
+  return null;
+}
+
+function targetToUnit(target: ResolvedTarget): EntityUnit {
+  if (target.role === 'root' || !target.member) {
+    return target.unit;
+  }
+  return {
+    id: `${target.unit.id}-${target.member.role}-${target.member.index}`,
+    root: target.member.suggestion,
+    rootIndex: target.member.index,
+    members: [],
+    relations: target.member.suggestion.relations ?? [],
+  };
 }
 
 function resolveSuggestionSpan(
@@ -249,25 +313,8 @@ function createDecorations(
     });
   }
 
-  const overlapsAnother = resolvedUnits.map((unit, index) =>
-    resolvedUnits.some(
-      (other, otherIndex) =>
-        index !== otherIndex &&
-        unit.allSpans.some((span) =>
-          other.allSpans.some(
-            (otherSpan) => span.from < otherSpan.to && otherSpan.from < span.to,
-          ),
-        ),
-    ),
-  );
-  const markedUnits = resolvedUnits.filter(
-    (resolved, index) =>
-      overlapsAnother[index] || resolved.unit.members.length > 0,
-  );
-  const markedIds = new Set(markedUnits.map(({ unit }) => unit.id));
-
   const markerSpans: MarkerSpan[] = [];
-  for (const resolved of markedUnits) {
+  for (const resolved of resolvedUnits) {
     markerSpans.push({
       unit: resolved.unit,
       role: 'root',
@@ -309,35 +356,47 @@ function createDecorations(
   }
 
   const decorations: Decoration[] = [];
-  for (const resolved of resolvedUnits) {
-    const { unit } = resolved;
-    if (markedIds.has(unit.id)) {
-      continue;
-    }
+  for (const segment of buildHighlightSegments(markerSpans)) {
+    const { span } = segment;
+    const { unit } = span;
+    const targetId = markerSpanTargetId(span);
     const isActive =
-      unit.id === options.hoveredUnitId || unit.id === options.selectedUnitId;
+      targetId === options.hoveredTargetId ||
+      targetId === options.selectedTargetId;
     const isDimmed =
       options.dimOthers &&
-      options.hoveredUnitId != null &&
-      unit.id !== options.hoveredUnitId;
+      options.hoveredTargetId != null &&
+      targetId !== options.hoveredTargetId;
     const classes = ['say-entity-suggestion'];
+    if (span.member) {
+      classes.push('say-entity-member', `say-entity-member--${span.role}`);
+    }
     if (isActive) {
       classes.push('say-entity-suggestion--active');
+      if (span.member) {
+        classes.push('say-entity-member--active');
+      }
     }
     if (isDimmed) {
       classes.push('say-entity-suggestion--dimmed');
+      if (span.member) {
+        classes.push('say-entity-member--dimmed');
+      }
     }
-
-    decorations.push(
-      Decoration.inline(resolved.rootSpan.from, resolved.rootSpan.to, {
-        nodeName: 'span',
-        class: classes.join(' '),
-        [UNIT_ATTRIBUTE]: unit.id,
-        'data-entity-type': unit.root.type,
-        'data-entity-type-label': resolved.label,
-        style: colorStyle(resolved.color),
-      }),
-    );
+    const attributes: Record<string, string> = {
+      nodeName: 'span',
+      class: classes.join(' '),
+      [UNIT_ATTRIBUTE]: unit.id,
+      [TARGET_ATTRIBUTE]: targetId,
+      'data-entity-type': span.type,
+      style: colorStyle(span.color),
+    };
+    if (span.member) {
+      attributes[MEMBER_ATTRIBUTE] = span.role;
+    } else {
+      attributes['data-entity-type-label'] = span.label;
+    }
+    decorations.push(Decoration.inline(segment.from, segment.to, attributes));
   }
 
   for (const event of markerEvents) {
@@ -388,8 +447,60 @@ function compareMarkerEvents(a: MarkerEvent, b: MarkerEvent): number {
   return (a.span.member?.index ?? -1) - (b.span.member?.index ?? -1);
 }
 
+function compareInnermostSpans(a: MarkerSpan, b: MarkerSpan): number {
+  const aLength = a.to - a.from;
+  const bLength = b.to - b.from;
+  if (aLength !== bLength) {
+    return aLength - bLength;
+  }
+  const aIsRoot = a.role === 'root' ? 1 : 0;
+  const bIsRoot = b.role === 'root' ? 1 : 0;
+  if (aIsRoot !== bIsRoot) {
+    return aIsRoot - bIsRoot;
+  }
+  if (a.unit.id !== b.unit.id) {
+    return a.unit.id.localeCompare(b.unit.id);
+  }
+  if (a.role !== b.role) {
+    return a.role.localeCompare(b.role);
+  }
+  return (a.member?.index ?? -1) - (b.member?.index ?? -1);
+}
+
+function buildHighlightSegments(spans: MarkerSpan[]): HighlightSegment[] {
+  const boundaries = [
+    ...new Set(spans.flatMap(({ from, to }) => [from, to])),
+  ].sort((a, b) => a - b);
+  const segments: HighlightSegment[] = [];
+  for (let index = 0; index < boundaries.length - 1; index++) {
+    const from = boundaries[index];
+    const to = boundaries[index + 1];
+    if (from == null || to == null || from >= to) {
+      continue;
+    }
+    let selected: MarkerSpan | null = null;
+    for (const span of spans) {
+      if (span.from <= from && span.to >= to) {
+        if (!selected || compareInnermostSpans(span, selected) < 0) {
+          selected = span;
+        }
+      }
+    }
+    if (!selected) {
+      continue;
+    }
+    const previous = segments[segments.length - 1];
+    if (previous && previous.span === selected && previous.to === from) {
+      previous.to = to;
+    } else {
+      segments.push({ span: selected, from, to });
+    }
+  }
+  return segments;
+}
+
 function markerKey(span: MarkerSpan, kind: 'start' | 'end'): string {
-  return `entity-marker-${kind}-${span.unit.id}-${span.role}-${span.member?.index ?? 'root'}`;
+  return `entity-marker-${kind}-${markerSpanTargetId(span)}`;
 }
 
 function createMarkerElement(
@@ -397,10 +508,12 @@ function createMarkerElement(
   marker: MarkerSpan,
   kind: 'start' | 'end',
 ): HTMLElement {
+  const targetId = markerSpanTargetId(marker);
   const element = document.createElement('span');
   element.className = `say-entity-marker say-entity-marker--${kind}`;
   element.setAttribute('contenteditable', 'false');
   element.setAttribute(UNIT_ATTRIBUTE, marker.unit.id);
+  element.setAttribute(TARGET_ATTRIBUTE, targetId);
   element.setAttribute(MARKER_ATTRIBUTE, kind);
   if (marker.member) {
     element.setAttribute(MEMBER_ATTRIBUTE, marker.role);
@@ -421,7 +534,7 @@ function createMarkerElement(
   element.addEventListener('click', (event) => {
     event.preventDefault();
     event.stopPropagation();
-    selectUnit(view, marker.unit);
+    selectTargetKey(view, targetId);
   });
   return element;
 }
@@ -434,19 +547,28 @@ function applyDecorations(
   return {
     ...state,
     decorations: createDecorations(doc, state.units, labels, {
-      hoveredUnitId: state.hoveredUnitId,
-      selectedUnitId: state.selectedUnit?.id ?? null,
-      dimOthers: state.stack != null && state.hoveredUnitId != null,
+      hoveredTargetId: state.hoveredTargetId,
+      selectedTargetId: state.selectedTargetId,
+      dimOthers: state.stack != null && state.hoveredTargetId != null,
     }),
   };
 }
 
-function selectUnit(view: EditorView, unit: EntityUnit) {
+function selectTargetKey(view: EditorView, targetId: string) {
+  const state = entityDiscoveryPluginKey.getState(view.state);
+  if (!state) {
+    return;
+  }
+  const target = findTargetByKey(state.units, targetId);
+  if (!target) {
+    return;
+  }
   view.dispatch(
     view.state.tr.setMeta(entityDiscoveryPluginKey, {
-      selectedUnit: unit,
+      selectedUnit: targetToUnit(target),
+      selectedTargetId: targetId,
       stack: null,
-      hoveredUnitId: null,
+      hoveredTargetId: null,
       tooltip: null,
     } satisfies EntityDiscoveryMeta),
   );
@@ -462,84 +584,39 @@ function closestElement(target: EventTarget | null): Element | null {
   return null;
 }
 
-function findUnitId(target: EventTarget | null): string | null {
+function findTargetId(target: EventTarget | null): string | null {
   const element = closestElement(target)?.closest<HTMLElement>(
-    `[${UNIT_ATTRIBUTE}]`,
+    `[${TARGET_ATTRIBUTE}]`,
   );
-  return element?.dataset.entityUnit ?? null;
-}
-
-function textOffsetAtClick(
-  view: EditorView,
-  event: MouseEvent,
-  targetUnit: EntityUnit,
-): number | null {
-  const coords = view.posAtCoords({ left: event.clientX, top: event.clientY });
-  if (!coords) {
-    return null;
-  }
-  const { positions } = extractPlainText(view.state.doc);
-  let offset: number | null = null;
-  let lastBefore: number | null = null;
-  for (let index = 0; index < positions.length; index++) {
-    const position = positions[index];
-    if (position == null) {
-      continue;
-    }
-    if (position === coords.pos) {
-      offset = index;
-      break;
-    }
-    if (position < coords.pos) {
-      lastBefore = index;
-    } else {
-      break;
-    }
-  }
-  if (offset == null) {
-    offset = lastBefore;
-  }
-  if (offset == null) {
-    return null;
-  }
-  const spans = getUnitSpans(targetUnit);
-  const contains = (candidate: number) =>
-    spans.some((span) => candidate >= span.start && candidate < span.end);
-  if (contains(offset)) {
-    return offset;
-  }
-  if (offset > 0 && contains(offset - 1)) {
-    return offset - 1;
-  }
-  return offset;
+  return element?.dataset.entityTarget ?? null;
 }
 
 function updateHover(
   view: EditorView,
-  unitId: string | null,
+  targetId: string | null,
   event?: MouseEvent,
 ) {
   const state = entityDiscoveryPluginKey.getState(view.state);
-  if (!state || state.hoveredUnitId === unitId) {
+  if (!state || state.hoveredTargetId === targetId) {
     return;
   }
-  if (!unitId) {
+  if (!targetId) {
     view.dispatch(
       view.state.tr.setMeta(entityDiscoveryPluginKey, {
-        hoveredUnitId: null,
+        hoveredTargetId: null,
         tooltip: null,
       } satisfies EntityDiscoveryMeta),
     );
     return;
   }
-  if (!state.units.some(({ id }) => id === unitId)) {
+  if (!findTargetByKey(state.units, targetId)) {
     return;
   }
   view.dispatch(
     view.state.tr.setMeta(entityDiscoveryPluginKey, {
-      hoveredUnitId: unitId,
+      hoveredTargetId: targetId,
       tooltip: {
-        unitId,
+        targetId,
         x: event?.clientX ?? 0,
         y: event?.clientY ?? 0,
       },
@@ -559,7 +636,8 @@ export function entityDiscoveryPlugin(
           units: [],
           decorations: DecorationSet.empty,
           selectedUnit: null,
-          hoveredUnitId: null,
+          selectedTargetId: null,
+          hoveredTargetId: null,
           tooltip: null,
           stack: null,
           turtle: '',
@@ -581,7 +659,8 @@ export function entityDiscoveryPlugin(
               suggestions: meta.suggestions,
               units: buildEntityUnits(meta.suggestions),
               selectedUnit: null,
-              hoveredUnitId: null,
+              selectedTargetId: null,
+              hoveredTargetId: null,
               tooltip: null,
               stack: null,
               turtle: meta.turtle ?? '',
@@ -594,23 +673,33 @@ export function entityDiscoveryPlugin(
             suggestions: value.suggestions,
             units: value.units,
             selectedUnit: value.selectedUnit,
-            hoveredUnitId: value.hoveredUnitId,
+            selectedTargetId: value.selectedTargetId,
+            hoveredTargetId: value.hoveredTargetId,
             tooltip: value.tooltip,
             stack: value.stack,
             turtle: value.turtle,
           };
           let changed = false;
-          if ('selectedUnit' in meta) {
-            next.selectedUnit = meta.selectedUnit ?? null;
-            if (next.selectedUnit) {
+          if ('selectedUnit' in meta || 'selectedTargetId' in meta) {
+            if ('selectedUnit' in meta) {
+              next.selectedUnit = meta.selectedUnit ?? null;
+            }
+            if ('selectedTargetId' in meta) {
+              next.selectedTargetId = meta.selectedTargetId ?? null;
+            } else {
+              next.selectedTargetId = next.selectedUnit
+                ? rootTargetId(next.selectedUnit)
+                : null;
+            }
+            if (next.selectedUnit || next.selectedTargetId) {
               next.stack = null;
-              next.hoveredUnitId = null;
+              next.hoveredTargetId = null;
               next.tooltip = null;
             }
             changed = true;
           }
-          if ('hoveredUnitId' in meta) {
-            next.hoveredUnitId = meta.hoveredUnitId ?? null;
+          if ('hoveredTargetId' in meta) {
+            next.hoveredTargetId = meta.hoveredTargetId ?? null;
             changed = true;
           }
           if ('tooltip' in meta) {
@@ -636,7 +725,8 @@ export function entityDiscoveryPlugin(
             units: [],
             decorations: DecorationSet.empty,
             selectedUnit: null,
-            hoveredUnitId: null,
+            selectedTargetId: null,
+            hoveredTargetId: null,
             tooltip: null,
             stack: null,
             turtle: '',
@@ -651,47 +741,16 @@ export function entityDiscoveryPlugin(
       },
       handleDOMEvents: {
         click(view, event) {
-          const state = entityDiscoveryPluginKey.getState(view.state);
-          if (!state) {
+          const targetId = findTargetId(event.target);
+          if (!targetId) {
             return false;
           }
-          const unitId = findUnitId(event.target);
-          if (!unitId) {
-            return false;
-          }
-          const targetUnit = state.units.find(({ id }) => id === unitId);
-          if (!targetUnit) {
-            return false;
-          }
-          const offset = textOffsetAtClick(view, event, targetUnit);
-          if (offset == null) {
-            selectUnit(view, targetUnit);
-            return false;
-          }
-          const candidates = findUnitsAtOffset(state.units, offset);
-          const units = candidates.length ? candidates : [targetUnit];
-          const [onlyUnit] = units;
-          if (units.length === 1 && onlyUnit) {
-            selectUnit(view, onlyUnit);
-          } else {
-            view.dispatch(
-              view.state.tr.setMeta(entityDiscoveryPluginKey, {
-                stack: {
-                  unitIds: units.map(({ id }) => id),
-                  x: event.clientX,
-                  y: event.clientY,
-                },
-                selectedUnit: null,
-                hoveredUnitId: null,
-                tooltip: null,
-              } satisfies EntityDiscoveryMeta),
-            );
-          }
+          selectTargetKey(view, targetId);
           return false;
         },
         mouseover(view, event) {
-          const unitId = findUnitId(event.target);
-          updateHover(view, unitId, event);
+          const targetId = findTargetId(event.target);
+          updateHover(view, targetId, event);
           return false;
         },
         mouseleave(view) {
@@ -725,13 +784,19 @@ export function getEntityTooltip(state: EditorState): EntityTooltip | null {
   if (!pluginState?.tooltip) {
     return null;
   }
-  const unit = pluginState.units.find(
-    ({ id }) => id === pluginState.tooltip?.unitId,
+  const target = findTargetByKey(
+    pluginState.units,
+    pluginState.tooltip.targetId,
   );
-  if (!unit) {
+  if (!target) {
     return null;
   }
-  return { unit, x: pluginState.tooltip.x, y: pluginState.tooltip.y };
+  return {
+    unit: target.unit,
+    suggestion: target.suggestion,
+    x: pluginState.tooltip.x,
+    y: pluginState.tooltip.y,
+  };
 }
 
 export function getEntityClickStack(
@@ -777,6 +842,7 @@ export function setSelectedEntityUnit(
     (tr) =>
       tr.setMeta(entityDiscoveryPluginKey, {
         selectedUnit: unit,
+        selectedTargetId: unit ? rootTargetId(unit) : null,
       } satisfies EntityDiscoveryMeta),
     { view: controller.mainEditorView },
   );
@@ -786,10 +852,12 @@ export function setHoveredEntityUnit(
   controller: SayController,
   unitId: string | null,
 ) {
+  const units = getEntityUnits(controller.mainEditorState);
+  const unit = unitId ? units.find(({ id }) => id === unitId) : null;
   controller.withTransaction(
     (tr) =>
       tr.setMeta(entityDiscoveryPluginKey, {
-        hoveredUnitId: unitId,
+        hoveredTargetId: unit ? rootTargetId(unit) : null,
         tooltip: null,
       } satisfies EntityDiscoveryMeta),
     { view: controller.mainEditorView },
@@ -801,7 +869,7 @@ export function closeEntityClickStack(controller: SayController) {
     (tr) =>
       tr.setMeta(entityDiscoveryPluginKey, {
         stack: null,
-        hoveredUnitId: null,
+        hoveredTargetId: null,
         tooltip: null,
       } satisfies EntityDiscoveryMeta),
     { view: controller.mainEditorView },

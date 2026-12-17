@@ -45,8 +45,8 @@ export default class EntityDiscoveryOverlay extends Component<Sig> {
     }
     return {
       label: getEntityTypeLabel(
-        tooltip.unit.root.type,
-        tooltip.unit.root.typeLabel,
+        tooltip.suggestion.type,
+        tooltip.suggestion.typeLabel,
         this.intl,
       ),
       style: `left: ${tooltip.x}px; top: ${tooltip.y}px;`,
