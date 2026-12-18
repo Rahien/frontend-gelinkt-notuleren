@@ -179,6 +179,10 @@ import {
 } from '../../editor-plugins/mandataris-plugin';
 import { getMandatarisActionGroups } from '../../editor-plugins/mandataris-plugin/contextual-actions';
 import { entityDiscoveryPlugin } from '../../editor-plugins/entity-discovery-plugin';
+import {
+  entityMentionNode,
+  entityMentionNodeView,
+} from '../../editor-plugins/entity-mention';
 import { getEntityTypeLabel } from 'frontend-gelinkt-notuleren/utils/entity-types';
 
 const removeBlankNodes: ModelMigrationGenerator = (attrs) => {
@@ -451,6 +455,7 @@ export default class AgendapointEditorService extends Service {
         // so its node view has to be registered here in addition to the schema entry
         // further down.
         mandatarisNode: mandatarisNodeView(controller),
+        entityMention: entityMentionNodeView(controller),
         regulatoryStatementNode: regulatoryStatementNodeView(controller),
         link: linkView(this.config.link)(controller),
         image: imageView(controller),
@@ -504,6 +509,7 @@ export default class AgendapointEditorService extends Service {
         // `schema.node('mandatarisNode', ...)` calls in the sidebar and node view would
         // throw, and documents containing a mandataris reference could not be parsed.
         mandatarisNode,
+        entityMention: entityMentionNode,
         regulatoryStatementNode,
         templateComment,
         text_variable,

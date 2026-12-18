@@ -2,6 +2,18 @@
 
 This is the Gelinkt Notuleren application implementing the ember-rdfa-editor in the domain of notulen for local governments.  For demo purposes, we advise you to run the stack as per https://github.com/lblod/app-gelinkt-notuleren.  The following describes the development setup.
 
+## Entity mentions
+
+Accepted entity suggestions are stored in the document as editable `entityMention` nodes. Each node wraps one occurrence of the mention text. Its modal allows editing the entity URI or removing the mention while keeping the text. Each node produces:
+
+```turtle
+<decisionuri> schema:mentions <entityuri> .
+```
+
+Approving a grouped suggestion links every entity shown in that group. Every accepted occurrence gets its own node and triple, even when the same entity is accepted more than once. The resulting duplicate triples are intentional: removing one occurrence only removes that occurrence's link.
+
+Mentions may be disjoint or fully nested. A new mention that would only partially overlap an existing mention is not added, because inline wrapper nodes cannot represent crossing ranges.
+
 ## Setting up the backend
 
 Information on setting up the backend can be found at https://github.com/lblod/app-gelinkt-notuleren

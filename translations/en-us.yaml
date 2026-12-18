@@ -1023,6 +1023,15 @@ entity-discovery:
   close: Close
   accept: accept
   reject: reject
+  mention-actions: Mention actions
+  mention-modal-title: Entity mention
+  entity-uri: URI
+  remove: Remove
+  save: Save
+  mention-overlap-error: This mention partially overlaps an existing mention. Mentions can only be fully nested.
+  mention-no-decision-error: No decision was found to link the mention to.
+  mention-no-uri-error: This entity has no URI to mention.
+  mention-insert-error: The mention could not be added.
   types:
     person: Person
     mandataris: Mandataris

@@ -94,6 +94,66 @@
   border-bottom-color: transparent;
 }
 
+// Accepted entity mentions. Unlike the transient suggestions above, these wrap
+// the actual document text and carry the persisted RDFa.
+.say-entity-mention {
+  background-color: var(--au-blue-100);
+  border-bottom: 0.2rem solid var(--au-blue-500);
+  border-radius: 0.2rem;
+}
+
+.say-entity-mention [data-slot] {
+  display: inline;
+}
+
+.say-entity-mention__editable {
+  outline: none;
+}
+
+.say-entity-mention__trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.4rem;
+  height: 1.4rem;
+  margin-left: 0.2rem;
+  padding: 0;
+  border: 0.1rem solid var(--au-blue-500);
+  border-radius: 0.2rem;
+  background-color: var(--au-white);
+  color: var(--au-blue-700);
+  line-height: 1;
+  vertical-align: middle;
+  cursor: pointer;
+}
+
+.say-entity-mention__trigger:hover,
+.say-entity-mention__trigger:focus-visible {
+  background-color: var(--au-blue-500);
+  color: var(--au-white);
+}
+
+.say-entity-mention__uri-label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  width: 100%;
+  font-size: 1.3rem;
+}
+
+.say-entity-mention__uri-input {
+  width: 100%;
+  padding: 0.4rem 0.6rem;
+  border: 0.1rem solid var(--au-gray-300);
+  border-radius: 0.2rem;
+  font-size: 1.4rem;
+}
+
+.say-entity-mention-error {
+  margin-top: 0.8rem;
+  color: var(--au-red-600);
+}
+
 // Start/end markers for overlapping suggestions and mandataris units.
 .say-entity-marker {
   position: relative;

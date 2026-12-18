@@ -22,6 +22,11 @@ import {
   type EntityUnitMember,
   type EntityUnitMemberRole,
 } from 'frontend-gelinkt-notuleren/utils/entity-units';
+import {
+  createEntityMentionAttrs,
+  getEntityMentionDecisionUri,
+  getEntityMentionEntityUri,
+} from 'frontend-gelinkt-notuleren/editor-plugins/entity-mention';
 
 export type {
   EntityRelation,
@@ -261,6 +266,257 @@ function resolveSuggestionSpan(
     return null;
   }
   return { from, to };
+}
+
+export type AcceptEntityUnitResult =
+  | { ok: true }
+  | {
+      ok: false;
+      reason: 'no-decision' | 'no-uris' | 'overlap' | 'cannot-wrap';
+    };
+
+interface EntityMentionRange {
+  node: PNode;
+  from: number;
+  to: number;
+  textFrom: number;
+  textTo: number;
+}
+
+interface AcceptableEntitySpan {
+  suggestion: EntitySuggestion;
+  uri: string;
+  textFrom: number;
+  textTo: number;
+}
+
+function getTextInterval(
+  positions: (number | null)[],
+  from: number,
+  to: number,
+): { textFrom: number; textTo: number } | null {
+  let textFrom = -1;
+  let textTo = -1;
+  for (let index = 0; index < positions.length; index++) {
+    const position = positions[index];
+    if (position == null || position < from || position >= to) {
+      continue;
+    }
+    if (textFrom === -1) {
+      textFrom = index;
+    }
+    textTo = index + 1;
+  }
+  return textFrom === -1 ? null : { textFrom, textTo };
+}
+
+function getEntityMentionRanges(
+  doc: PNode,
+  positions: (number | null)[],
+): EntityMentionRange[] {
+  const ranges: EntityMentionRange[] = [];
+  doc.descendants((node, pos) => {
+    if (node.type.name !== 'entityMention') {
+      return;
+    }
+    const to = pos + node.nodeSize;
+    const interval = getTextInterval(positions, pos, to);
+    if (interval) {
+      ranges.push({ node, from: pos, to, ...interval });
+    }
+  });
+  return ranges;
+}
+
+function rangesCross(
+  aFrom: number,
+  aTo: number,
+  bFrom: number,
+  bTo: number,
+): boolean {
+  if (aFrom >= bTo || bFrom >= aTo) {
+    return false;
+  }
+  const aContainsB = aFrom <= bFrom && aTo >= bTo;
+  const bContainsA = bFrom <= aFrom && bTo >= aTo;
+  return !aContainsB && !bContainsA;
+}
+
+/**
+ * Accepts an entity unit by wrapping each resolved occurrence in an editable
+ * entity mention node.
+ *
+ * A unit can contain nested spans (for example a mandataris containing its
+ * persoon). Nested mentions are allowed because their RDFa subjects are
+ * explicit. Crossing spans cannot be represented by wrapper nodes, so the
+ * whole acceptance is rejected before the transaction is dispatched.
+ *
+ * Duplicate occurrences are intentional: each occurrence owns its own node and
+ * triple. Only an identical node around the exact same range is skipped.
+ */
+export function acceptEntityUnit(
+  controller: SayController,
+  unit: EntityUnit,
+  decisionUri: string | undefined,
+): AcceptEntityUnitResult {
+  if (!decisionUri) {
+    return { ok: false, reason: 'no-decision' };
+  }
+
+  const entities = [
+    unit.root,
+    ...unit.members.map(({ suggestion }) => suggestion),
+  ]
+    .map((suggestion) => ({
+      suggestion,
+      uri: suggestion.uri?.trim(),
+    }))
+    .filter((entity): entity is { suggestion: EntitySuggestion; uri: string } =>
+      Boolean(entity.uri),
+    );
+
+  if (!entities.length) {
+    return { ok: false, reason: 'no-uris' };
+  }
+
+  const doc = controller.mainEditorState.doc;
+  const { text, positions } = extractPlainText(doc);
+  const seen = new Set<string>();
+  const spans: AcceptableEntitySpan[] = [];
+
+  for (const { suggestion, uri } of entities) {
+    const span = resolveSuggestionSpan(suggestion, text.length, positions);
+    if (!span) {
+      continue;
+    }
+    const interval = getTextInterval(positions, span.from, span.to);
+    if (!interval) {
+      continue;
+    }
+    const key = `${uri}:${interval.textFrom}:${interval.textTo}`;
+    if (seen.has(key)) {
+      continue;
+    }
+    seen.add(key);
+    spans.push({ suggestion, uri, ...interval });
+  }
+
+  if (!spans.length) {
+    return { ok: false, reason: 'no-uris' };
+  }
+
+  const existingMentions = getEntityMentionRanges(doc, positions);
+  const spansToWrap: AcceptableEntitySpan[] = [];
+
+  for (const span of spans) {
+    let alreadyWrapped = false;
+    for (const existing of existingMentions) {
+      if (
+        getEntityMentionEntityUri(existing.node) === span.uri &&
+        getEntityMentionDecisionUri(existing.node) === decisionUri &&
+        existing.textFrom === span.textFrom &&
+        existing.textTo === span.textTo
+      ) {
+        alreadyWrapped = true;
+        break;
+      }
+      if (
+        rangesCross(
+          span.textFrom,
+          span.textTo,
+          existing.textFrom,
+          existing.textTo,
+        )
+      ) {
+        return { ok: false, reason: 'overlap' };
+      }
+    }
+    if (!alreadyWrapped) {
+      spansToWrap.push(span);
+    }
+  }
+
+  for (const first of spansToWrap) {
+    for (const second of spansToWrap) {
+      if (first === second) {
+        continue;
+      }
+      if (
+        rangesCross(
+          first.textFrom,
+          first.textTo,
+          second.textFrom,
+          second.textTo,
+        )
+      ) {
+        return { ok: false, reason: 'overlap' };
+      }
+    }
+  }
+
+  spansToWrap.sort((a, b) => b.textTo - b.textFrom - (a.textTo - a.textFrom));
+  const entityMentionType = controller.schema.nodes.entityMention;
+  if (!entityMentionType) {
+    return { ok: false, reason: 'cannot-wrap' };
+  }
+  const tr = controller.mainEditorState.tr;
+
+  for (const span of spansToWrap) {
+    const current = extractPlainText(tr.doc);
+    const resolved = resolveSuggestionSpan(
+      span.suggestion,
+      current.text.length,
+      current.positions,
+    );
+    if (!resolved) {
+      continue;
+    }
+    let from = resolved.from;
+    let to = resolved.to;
+    const currentMentions = getEntityMentionRanges(tr.doc, current.positions);
+    for (const existing of currentMentions) {
+      const containsExisting =
+        span.textFrom <= existing.textFrom && span.textTo >= existing.textTo;
+      const sameRange =
+        span.textFrom === existing.textFrom && span.textTo === existing.textTo;
+      if (containsExisting && !sameRange) {
+        from = Math.min(from, existing.from);
+        to = Math.max(to, existing.to);
+      }
+    }
+    const $from = tr.doc.resolve(from);
+    const $to = tr.doc.resolve(to);
+    if (!$from.sameParent($to)) {
+      return { ok: false, reason: 'cannot-wrap' };
+    }
+    const content = tr.doc.slice(from, to).content;
+    if (!content.size) {
+      continue;
+    }
+    const node = entityMentionType.create(
+      createEntityMentionAttrs({ entityUri: span.uri, decisionUri }),
+      content,
+    );
+    tr.replaceWith(from, to, node);
+  }
+
+  const pluginState = entityDiscoveryPluginKey.getState(
+    controller.mainEditorState,
+  );
+  const acceptedSuggestions = new Set([
+    unit.root,
+    ...unit.members.map(({ suggestion }) => suggestion),
+  ]);
+  const remainingSuggestions = (pluginState?.suggestions ?? []).filter(
+    (suggestion) => !acceptedSuggestions.has(suggestion),
+  );
+  tr.setMeta(entityDiscoveryPluginKey, {
+    suggestions: remainingSuggestions,
+    turtle: pluginState?.turtle ?? '',
+  } satisfies EntityDiscoveryMeta);
+
+  controller.mainEditorView.dispatch(tr);
+  return { ok: true };
 }
 
 function createDecorations(
@@ -646,7 +902,7 @@ export function entityDiscoveryPlugin(
       apply(
         tr: Transaction,
         value: EntityDiscoveryState,
-        _oldState: EditorState,
+        oldState: EditorState,
         newState: EditorState,
       ): EntityDiscoveryState {
         const meta = tr.getMeta(entityDiscoveryPluginKey) as
@@ -719,7 +975,16 @@ export function entityDiscoveryPlugin(
           }
         }
         if (tr.docChanged) {
-          // The stored offsets belong to the previous document.
+          // Suggestions are anchored to plain-text offsets. Wrapping a mention
+          // or changing its URI leaves the text untouched, so the suggestions
+          // are still valid and only their decorations need repositioning.
+          if (
+            extractPlainText(oldState.doc).text ===
+            extractPlainText(newState.doc).text
+          ) {
+            return applyDecorations(newState.doc, value, labels);
+          }
+          // A text edit invalidates the offsets from the extraction service.
           return {
             suggestions: [],
             units: [],

@@ -18,12 +18,16 @@ import {
   type EntityTypeColor,
 } from 'frontend-gelinkt-notuleren/utils/entity-types';
 import { action } from '@ember/object';
+import { tracked } from '@glimmer/tracking';
+import { not } from 'ember-truth-helpers';
 
 type Sig = {
   Args: {
     unit: EntityUnit;
     types?: string[];
     turtle?: string;
+    decisionUri?: string;
+    onAccept: (unit: EntityUnit) => string | null;
     onClose: () => void;
   };
 };
@@ -51,6 +55,18 @@ function localName(uri: string): string {
 
 export default class EntitySuggestionModal extends Component<Sig> {
   @service declare intl: IntlService;
+  @tracked errorMessage?: string;
+
+  get canAccept(): boolean {
+    if (!this.args.decisionUri) {
+      return false;
+    }
+    const suggestions = [
+      this.args.unit.root,
+      ...this.args.unit.members.map(({ suggestion }) => suggestion),
+    ];
+    return suggestions.some(({ uri }) => Boolean(uri?.trim()));
+  }
 
   get typeLabel(): string {
     return getEntityTypeLabel(
@@ -119,11 +135,11 @@ export default class EntitySuggestionModal extends Component<Sig> {
 
   @action
   accept() {
-    console.log(
-      'Entity suggestion accepted:',
-      this.args.unit,
-      this.args.turtle,
-    );
+    const errorKey = this.args.onAccept(this.args.unit);
+    if (errorKey) {
+      this.errorMessage = this.intl.t(errorKey);
+      return;
+    }
     this.args.onClose();
   }
 
@@ -185,9 +201,18 @@ export default class EntitySuggestionModal extends Component<Sig> {
             </div>
           {{/if}}
         {{/if}}
+        {{#if this.errorMessage}}
+          <p class='say-entity-mention-error' role='alert'>
+            {{this.errorMessage}}
+          </p>
+        {{/if}}
       </Modal.Body>
       <Modal.Footer>
-        <AuButton @icon={{CheckIcon}} {{on 'click' this.accept}}>
+        <AuButton
+          @icon={{CheckIcon}}
+          @disabled={{not this.canAccept}}
+          {{on 'click' this.accept}}
+        >
           {{t 'entity-discovery.accept'}}
         </AuButton>
         <AuButton

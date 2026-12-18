@@ -1029,6 +1029,15 @@ entity-discovery:
   close: Sluiten
   accept: accepteren
   reject: weigeren
+  mention-actions: Vermeldingsacties
+  mention-modal-title: Entiteitvermelding
+  entity-uri: URI
+  remove: Verwijderen
+  save: Opslaan
+  mention-overlap-error: Deze vermelding overlapt gedeeltelijk met een bestaande vermelding. Vermeldingen kunnen alleen volledig binnen elkaar vallen.
+  mention-no-decision-error: Er is geen besluit gevonden om de vermelding aan te koppelen.
+  mention-no-uri-error: Deze entiteit heeft geen URI om te vermelden.
+  mention-insert-error: De vermelding kon niet worden toegevoegd.
   types:
     person: Persoon
     mandataris: Mandataris
