@@ -1,5 +1,7 @@
 import Component from '@glimmer/component';
 import { tracked } from '@glimmer/tracking';
+import { service } from '@ember/service';
+import type IntlService from 'ember-intl/services/intl';
 import { action } from '@ember/object';
 import { on } from '@ember/modifier';
 import t from 'ember-intl/helpers/t';
@@ -9,18 +11,28 @@ import AuButton from '@appuniversum/ember-appuniversum/components/au-button';
 import AuIcon from '@appuniversum/ember-appuniversum/components/au-icon';
 import { LinkIcon } from '@appuniversum/ember-appuniversum/components/icons/link';
 import type { EmberNodeArgs } from '@lblod/ember-rdfa-editor/utils/ember-node';
-import { getEntityMentionEntityUri } from 'frontend-gelinkt-notuleren/editor-plugins/entity-mention';
+import {
+  getEntityMentionEntityType,
+  getEntityMentionEntityUri,
+} from 'frontend-gelinkt-notuleren/editor-plugins/entity-mention';
+import { getEntityTypeLabel } from 'frontend-gelinkt-notuleren/utils/entity-types';
 
 export default class EntityMentionView extends Component<{
   Args: EmberNodeArgs;
   Blocks: { default: [] };
 }> {
+  @service declare intl: IntlService;
   @tracked modalOpen = false;
   @tracked uriDraft = '';
 
   get canSaveUri(): boolean {
     const uri = this.uriDraft.trim();
     return uri.length > 0 && !/\s/.test(uri);
+  }
+
+  get entityTypeLabel(): string {
+    const type = getEntityMentionEntityType(this.args.node);
+    return type ? getEntityTypeLabel(type, undefined, this.intl) : '';
   }
 
   @action
@@ -93,6 +105,12 @@ export default class EntityMentionView extends Component<{
           as |Modal|
         >
           <Modal.Body>
+            {{#if this.entityTypeLabel}}
+              <p class='au-u-margin-bottom-small'>
+                <strong>{{t 'entity-discovery.entity-type'}}:</strong>
+                {{this.entityTypeLabel}}
+              </p>
+            {{/if}}
             <label class='say-entity-mention__uri-label'>
               {{t 'entity-discovery.entity-uri'}}
               <input

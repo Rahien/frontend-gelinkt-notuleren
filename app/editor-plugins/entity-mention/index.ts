@@ -13,20 +13,23 @@ import { v4 as uuidv4 } from 'uuid';
 import EntityMentionViewComponent from 'frontend-gelinkt-notuleren/components/editor-plugins/entity-mention/view';
 
 export const SCHEMA_MENTIONS = 'http://schema.org/mentions';
+export const RDF_TYPE = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#type';
 
 const rdfaAware = true;
 
 export interface EntityMentionAttrsOptions {
   entityUri: string;
+  entityType: string;
   decisionUri: string;
 }
 
 /**
  * Builds the RDFa attributes for an accepted entity mention.
  *
- * The entity URI is the subject of the node. The decision link is stored as a
- * backlink, which serializes to `<decision> schema:mentions <entity>` even
- * though the decision URI is not necessarily the surrounding document node.
+ * The entity URI is the subject of the node and its type is stored as an
+ * `rdf:type` property. The decision link is stored as a backlink, which
+ * serializes to `<decision> schema:mentions <entity>` even though the decision
+ * URI is not necessarily the surrounding document node.
  *
  * Every accepted occurrence gets its own node. Duplicate triples are therefore
  * expected and intentionally not deduplicated: removing one occurrence must
@@ -34,13 +37,19 @@ export interface EntityMentionAttrsOptions {
  */
 export function createEntityMentionAttrs({
   entityUri,
+  entityType,
   decisionUri,
 }: EntityMentionAttrsOptions) {
   return {
     rdfaNodeType: 'resource',
     subject: entityUri,
     __rdfaId: uuidv4(),
-    properties: [],
+    properties: [
+      {
+        predicate: RDF_TYPE,
+        object: sayDataFactory.namedNode(entityType),
+      },
+    ],
     backlinks: [
       {
         subject: sayDataFactory.resourceNode(decisionUri),
@@ -65,6 +74,16 @@ export function getEntityMentionEntityUri(node: {
   attrs: Record<string, unknown>;
 }): string | undefined {
   return termValue(node.attrs.subject);
+}
+
+export function getEntityMentionEntityType(node: {
+  attrs: Record<string, unknown>;
+}): string | undefined {
+  const properties = node.attrs.properties as
+    | { predicate?: unknown; object?: unknown }[]
+    | undefined;
+  const property = properties?.find(({ predicate }) => predicate === RDF_TYPE);
+  return property ? termValue(property.object) : undefined;
 }
 
 export function getEntityMentionDecisionUri(node: {

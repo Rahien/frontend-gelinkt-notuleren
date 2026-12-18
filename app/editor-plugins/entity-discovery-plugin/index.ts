@@ -328,6 +328,47 @@ function getEntityMentionRanges(
   return ranges;
 }
 
+function mentionKey(uri: string, textFrom: number, textTo: number): string {
+  return `${uri}\u0000${textFrom}\u0000${textTo}`;
+}
+
+function filterAcceptedSuggestions(
+  doc: PNode,
+  suggestions: EntitySuggestion[],
+): EntitySuggestion[] {
+  if (!suggestions.length) {
+    return suggestions;
+  }
+  const { text, positions } = extractPlainText(doc);
+  const acceptedKeys = new Set<string>();
+  for (const mention of getEntityMentionRanges(doc, positions)) {
+    const uri = getEntityMentionEntityUri(mention.node)?.trim();
+    if (uri) {
+      acceptedKeys.add(mentionKey(uri, mention.textFrom, mention.textTo));
+    }
+  }
+  if (!acceptedKeys.size) {
+    return suggestions;
+  }
+  return suggestions.filter((suggestion) => {
+    const uri = suggestion.uri?.trim();
+    if (!uri) {
+      return true;
+    }
+    const span = resolveSuggestionSpan(suggestion, text.length, positions);
+    if (!span) {
+      return true;
+    }
+    const interval = getTextInterval(positions, span.from, span.to);
+    if (!interval) {
+      return true;
+    }
+    return !acceptedKeys.has(
+      mentionKey(uri, interval.textFrom, interval.textTo),
+    );
+  });
+}
+
 function rangesCross(
   aFrom: number,
   aTo: number,
@@ -494,7 +535,11 @@ export function acceptEntityUnit(
       continue;
     }
     const node = entityMentionType.create(
-      createEntityMentionAttrs({ entityUri: span.uri, decisionUri }),
+      createEntityMentionAttrs({
+        entityUri: span.uri,
+        entityType: span.suggestion.type,
+        decisionUri,
+      }),
       content,
     );
     tr.replaceWith(from, to, node);
@@ -909,11 +954,15 @@ export function entityDiscoveryPlugin(
           | EntityDiscoveryMeta
           | undefined;
         if (meta && 'suggestions' in meta && meta.suggestions) {
+          const suggestions = filterAcceptedSuggestions(
+            newState.doc,
+            meta.suggestions,
+          );
           return applyDecorations(
             newState.doc,
             {
-              suggestions: meta.suggestions,
-              units: buildEntityUnits(meta.suggestions),
+              suggestions,
+              units: buildEntityUnits(suggestions),
               selectedUnit: null,
               selectedTargetId: null,
               hoveredTargetId: null,
@@ -982,7 +1031,27 @@ export function entityDiscoveryPlugin(
             extractPlainText(oldState.doc).text ===
             extractPlainText(newState.doc).text
           ) {
-            return applyDecorations(newState.doc, value, labels);
+            const suggestions = filterAcceptedSuggestions(
+              newState.doc,
+              value.suggestions,
+            );
+            if (suggestions.length === value.suggestions.length) {
+              return applyDecorations(newState.doc, value, labels);
+            }
+            return applyDecorations(
+              newState.doc,
+              {
+                ...value,
+                suggestions,
+                units: buildEntityUnits(suggestions),
+                selectedUnit: null,
+                selectedTargetId: null,
+                hoveredTargetId: null,
+                tooltip: null,
+                stack: null,
+              },
+              labels,
+            );
           }
           // A text edit invalidates the offsets from the extraction service.
           return {
