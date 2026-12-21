@@ -3,19 +3,24 @@ import { module, test } from 'qunit';
 import {
   buildEntityLookupQuery,
   buildEntityUriVerificationQuery,
+  buildMandatarisLookupQuery,
   clearEntityUriLookupCache,
   isValidEntityUri,
   lookupEntityUri,
+  lookupMandatarisUri,
   PERSON_TYPE,
   rankEntityUriCandidates,
   verifyEntityUri,
 } from 'frontend-gelinkt-notuleren/utils/entity-uri-lookup';
+import { MANDATARIS_TYPE } from 'frontend-gelinkt-notuleren/utils/entity-units';
 
 const ORGANISATION_TYPE = 'http://www.w3.org/ns/org#Organization';
 const MANDAAT_TYPE = 'http://data.vlaanderen.be/ns/mandaat#Mandaat';
 const BESTUURSORGAAN_TYPE =
   'http://data.vlaanderen.be/ns/besluit#Bestuursorgaan';
 const UNIT_URI = 'https://example.org/bestuurseenheden/1';
+const MANDAAT_URI = 'https://example.org/mandaten/1';
+const PERSOON_URI = 'https://example.org/personen/1';
 
 function binding(uri, values = {}) {
   return {
@@ -132,6 +137,61 @@ module('Unit | Utils | entity-uri-lookup', function (hooks) {
     assert.notOk(query.includes('skos:prefLabel|rdfs:label|dct:title'));
     assert.ok(query.includes('?label bif:contains """\'gemeenteraad\'""" .'));
     assert.notOk(query.includes('LCASE(STR('));
+  });
+
+  test('mandataris lookup uses the mandaat and persoon URIs', function (assert) {
+    const query = buildMandatarisLookupQuery(MANDAAT_URI, PERSOON_URI);
+
+    assert.ok(query.includes('?uri a mandaat:Mandataris .'));
+    assert.ok(query.includes(`?uri org:holds <${MANDAAT_URI}> .`));
+    assert.ok(
+      query.includes(`?uri mandaat:isBestuurlijkeAliasVan <${PERSOON_URI}> .`),
+    );
+    assert.ok(query.includes('LIMIT 10'));
+  });
+
+  test('mandataris lookup returns the matching mandataris URI', async function (assert) {
+    const fetchStub = stubFetch([
+      {
+        results: {
+          bindings: [binding('https://example.org/mandatarissen/1')],
+        },
+      },
+    ]);
+    try {
+      const result = await lookupMandatarisUri(
+        { mandaatUri: MANDAAT_URI, persoonUri: PERSOON_URI },
+        'https://example.org/sparql',
+      );
+
+      assert.equal(result.status, 'found');
+      assert.equal(result.candidate.uri, 'https://example.org/mandatarissen/1');
+      assert.deepEqual(result.candidate.types, [MANDATARIS_TYPE]);
+      assert.true(result.candidate.typeMatchesExpected);
+      assert.equal(fetchStub.calls.length, 1);
+    } finally {
+      fetchStub.restore();
+    }
+  });
+
+  test('mandataris lookup does nothing without both inner URIs', async function (assert) {
+    const fetchStub = stubFetch([]);
+    try {
+      const withoutInner = await lookupEntityUri(
+        { type: MANDATARIS_TYPE, entityText: 'raadslid Jos Jannssens' },
+        'https://example.org/sparql',
+      );
+      const withoutPersoon = await lookupMandatarisUri(
+        { mandaatUri: MANDAAT_URI, persoonUri: '' },
+        'https://example.org/sparql',
+      );
+
+      assert.equal(withoutInner.status, 'not-found');
+      assert.equal(withoutPersoon.status, 'not-found');
+      assert.equal(fetchStub.calls.length, 0);
+    } finally {
+      fetchStub.restore();
+    }
   });
 
   test('candidate ranking matches person given and family names in any order', function (assert) {

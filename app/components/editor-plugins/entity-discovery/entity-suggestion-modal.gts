@@ -25,9 +25,12 @@ import {
 import {
   isValidEntityUri,
   lookupEntityUri,
+  lookupMandatarisUri,
   verifyEntityUri,
   type EntityUriCandidate,
+  type EntityUriLookupResult,
 } from 'frontend-gelinkt-notuleren/utils/entity-uri-lookup';
+import { MANDATARIS_TYPE } from 'frontend-gelinkt-notuleren/utils/entity-units';
 
 type Sig = {
   Args: {
@@ -37,6 +40,7 @@ type Sig = {
     decisionUri?: string;
     administrativeUnitUri?: string;
     onAccept: (unit: EntityUnit) => string | null;
+    onAcceptEverywhere: (unit: EntityUnit) => string | null;
     onReject: (unit: EntityUnit) => void;
     onClose: () => void;
   };
@@ -82,6 +86,17 @@ function loadingResolution(): EntityResolution {
   };
 }
 
+function manualResolution(): EntityResolution {
+  return {
+    status: 'manual',
+    uri: '',
+    candidates: [],
+    verification: 'idle',
+    actualTypes: [],
+    typeWarning: false,
+  };
+}
+
 function localName(uri: string): string {
   return (
     uri
@@ -103,10 +118,12 @@ export default class EntitySuggestionModal extends Component<Sig> {
   @tracked errorMessage?: string;
   @tracked resolutions: Record<string, EntityResolution> = {};
   @tracked searchTexts: Record<string, string> = {};
-  @tracked accepting = false;
+  @tracked accepting: 'accept' | 'accept-everywhere' | null = null;
 
   lookupGeneration = 0;
   lookupTokens: Record<string, number> = {};
+  mandatarisDependencyKey?: string;
+  pendingMandatarisLookup?: Promise<void>;
 
   constructor(owner: unknown, args: Sig['Args']) {
     super(owner, args);
@@ -219,17 +236,119 @@ export default class EntitySuggestionModal extends Component<Sig> {
     this.resolutions = { ...this.resolutions, [key]: resolution };
   }
 
+  mandatarisDependencies(): {
+    mandaatKey: string;
+    persoonKey: string;
+  } | null {
+    if (this.args.unit.root.type !== MANDATARIS_TYPE) {
+      return null;
+    }
+    const mandaatIndex = this.args.unit.members.findIndex(
+      ({ role }) => role === 'mandaat',
+    );
+    const persoonIndex = this.args.unit.members.findIndex(
+      ({ role }) => role === 'persoon',
+    );
+    if (mandaatIndex === -1 || persoonIndex === -1) {
+      return null;
+    }
+    return {
+      mandaatKey: memberKey(mandaatIndex),
+      persoonKey: memberKey(persoonIndex),
+    };
+  }
+
+  memberUriState(key: string): { uri: string; pending: boolean } {
+    const resolution = this.resolutions[key];
+    if (!resolution || resolution.status === 'loading') {
+      return { uri: '', pending: true };
+    }
+    if (resolution.status === 'manual') {
+      if (resolution.verification === 'checking') {
+        return { uri: '', pending: true };
+      }
+      return {
+        uri: resolution.verification === 'valid' ? resolution.uri.trim() : '',
+        pending: false,
+      };
+    }
+    return { uri: resolution.uri.trim(), pending: false };
+  }
+
+  cancelMandatarisLookup() {
+    this.lookupTokens[ROOT_KEY] = (this.lookupTokens[ROOT_KEY] ?? 0) + 1;
+    this.pendingMandatarisLookup = undefined;
+  }
+
+  updateDependentLookup(key: string) {
+    const dependencies = this.mandatarisDependencies();
+    if (
+      !dependencies ||
+      (key !== dependencies.mandaatKey && key !== dependencies.persoonKey)
+    ) {
+      return;
+    }
+    this.updateMandatarisLookup();
+  }
+
+  updateMandatarisLookup() {
+    const dependencies = this.mandatarisDependencies();
+    if (!dependencies) {
+      return;
+    }
+    const mandaat = this.memberUriState(dependencies.mandaatKey);
+    const persoon = this.memberUriState(dependencies.persoonKey);
+    if (mandaat.pending || persoon.pending) {
+      this.mandatarisDependencyKey = undefined;
+      this.cancelMandatarisLookup();
+      this.setResolution(ROOT_KEY, loadingResolution());
+      return;
+    }
+    if (!mandaat.uri || !persoon.uri) {
+      this.mandatarisDependencyKey = undefined;
+      this.cancelMandatarisLookup();
+      this.setResolution(ROOT_KEY, manualResolution());
+      return;
+    }
+    const dependencyKey = `${mandaat.uri}\u0000${persoon.uri}`;
+    if (dependencyKey === this.mandatarisDependencyKey) {
+      return;
+    }
+    this.mandatarisDependencyKey = dependencyKey;
+    this.setResolution(ROOT_KEY, loadingResolution());
+    this.pendingMandatarisLookup = this.lookupMandataris(
+      mandaat.uri,
+      persoon.uri,
+      this.lookupGeneration,
+    );
+  }
+
   @action
   startLookups() {
     this.lookupGeneration++;
     this.lookupTokens = {};
+    this.mandatarisDependencyKey = undefined;
+    this.pendingMandatarisLookup = undefined;
     this.errorMessage = undefined;
-    this.resolutions = {};
+    const entries = this.entities;
+    const hasMandatarisDependencies = Boolean(this.mandatarisDependencies());
+    const resolutions: Record<string, EntityResolution> = {};
+    for (const entry of entries) {
+      if (entry.key === ROOT_KEY && entry.suggestion.type === MANDATARIS_TYPE) {
+        resolutions[ROOT_KEY] = hasMandatarisDependencies
+          ? loadingResolution()
+          : manualResolution();
+      }
+    }
+    this.resolutions = resolutions;
     this.searchTexts = Object.fromEntries(
-      this.entities.map(({ key, suggestion }) => [key, suggestion.entityText]),
+      entries.map(({ key, suggestion }) => [key, suggestion.entityText]),
     );
     const generation = this.lookupGeneration;
-    for (const entry of this.entities) {
+    for (const entry of entries) {
+      if (entry.key === ROOT_KEY && entry.suggestion.type === MANDATARIS_TYPE) {
+        continue;
+      }
       void this.lookupEntity(entry.key, entry.suggestion, generation);
     }
   }
@@ -237,6 +356,30 @@ export default class EntitySuggestionModal extends Component<Sig> {
   @action
   cancelLookups() {
     this.lookupGeneration++;
+  }
+
+  applyLookupResult(key: string, result: EntityUriLookupResult) {
+    if (result.status === 'found') {
+      this.setResolution(key, {
+        status: 'found',
+        uri: result.candidate.uri,
+        candidates: [],
+        verification: 'idle',
+        actualTypes: result.candidate.types,
+        typeWarning: !result.candidate.typeMatchesExpected,
+      });
+    } else if (result.status === 'multiple') {
+      this.setResolution(key, {
+        status: 'multiple',
+        uri: '',
+        candidates: result.candidates,
+        verification: 'idle',
+        actualTypes: [],
+        typeWarning: false,
+      });
+    } else {
+      this.setResolution(key, manualResolution());
+    }
   }
 
   async lookupEntity(
@@ -258,47 +401,44 @@ export default class EntitySuggestionModal extends Component<Sig> {
       if (!isCurrent()) {
         return;
       }
-      if (result.status === 'found') {
-        this.setResolution(key, {
-          status: 'found',
-          uri: result.candidate.uri,
-          candidates: [],
-          verification: 'idle',
-          actualTypes: result.candidate.types,
-          typeWarning: !result.candidate.typeMatchesExpected,
-        });
-      } else if (result.status === 'multiple') {
-        this.setResolution(key, {
-          status: 'multiple',
-          uri: '',
-          candidates: result.candidates,
-          verification: 'idle',
-          actualTypes: [],
-          typeWarning: false,
-        });
-      } else {
-        this.setResolution(key, {
-          status: 'manual',
-          uri: '',
-          candidates: [],
-          verification: 'idle',
-          actualTypes: [],
-          typeWarning: false,
-        });
-      }
+      this.applyLookupResult(key, result);
+      this.updateDependentLookup(key);
     } catch (error) {
       if (!isCurrent()) {
         return;
       }
       console.error(error);
       this.setResolution(key, {
-        status: 'manual',
-        uri: '',
-        candidates: [],
-        verification: 'idle',
+        ...manualResolution(),
         error: 'lookup',
-        actualTypes: [],
-        typeWarning: false,
+      });
+      this.updateDependentLookup(key);
+    }
+  }
+
+  async lookupMandataris(
+    mandaatUri: string,
+    persoonUri: string,
+    generation: number,
+  ) {
+    const key = ROOT_KEY;
+    const token = (this.lookupTokens[key] = (this.lookupTokens[key] ?? 0) + 1);
+    const isCurrent = () =>
+      generation === this.lookupGeneration && token === this.lookupTokens[key];
+    try {
+      const result = await lookupMandatarisUri({ mandaatUri, persoonUri });
+      if (!isCurrent()) {
+        return;
+      }
+      this.applyLookupResult(key, result);
+    } catch (error) {
+      if (!isCurrent()) {
+        return;
+      }
+      console.error(error);
+      this.setResolution(key, {
+        ...manualResolution(),
+        error: 'lookup',
       });
     }
   }
@@ -311,11 +451,15 @@ export default class EntitySuggestionModal extends Component<Sig> {
 
   @action
   searchEntity(key: string, suggestion: EntitySuggestion) {
+    if (suggestion.type === MANDATARIS_TYPE) {
+      return;
+    }
     const entityText = (this.searchTexts[key] ?? suggestion.entityText).trim();
     if (!entityText) {
       return;
     }
     this.setResolution(key, loadingResolution());
+    this.updateDependentLookup(key);
     void this.lookupEntity(key, suggestion, this.lookupGeneration, entityText);
   }
 
@@ -342,6 +486,7 @@ export default class EntitySuggestionModal extends Component<Sig> {
       actualTypes: [],
       typeWarning: false,
     });
+    this.updateDependentLookup(key);
   }
 
   @action
@@ -356,6 +501,7 @@ export default class EntitySuggestionModal extends Component<Sig> {
       actualTypes: candidate.types,
       typeWarning: !candidate.typeMatchesExpected,
     });
+    this.updateDependentLookup(key);
   }
 
   @action
@@ -375,6 +521,7 @@ export default class EntitySuggestionModal extends Component<Sig> {
         actualTypes: [],
         typeWarning: false,
       });
+      this.updateDependentLookup(key);
       return false;
     }
     if (!isValidEntityUri(uri)) {
@@ -386,6 +533,7 @@ export default class EntitySuggestionModal extends Component<Sig> {
         actualTypes: [],
         typeWarning: false,
       });
+      this.updateDependentLookup(key);
       return false;
     }
     if (resolution.verification === 'valid' && resolution.uri.trim() === uri) {
@@ -397,6 +545,7 @@ export default class EntitySuggestionModal extends Component<Sig> {
       verification: 'checking',
       error: undefined,
     });
+    this.updateDependentLookup(key);
     try {
       const verification = await verifyEntityUri(uri, entry.suggestion.type);
       const current = this.resolutions[key];
@@ -416,6 +565,7 @@ export default class EntitySuggestionModal extends Component<Sig> {
           actualTypes: verification.types,
           typeWarning: false,
         });
+        this.updateDependentLookup(key);
         return false;
       }
       this.setResolution(key, {
@@ -426,6 +576,7 @@ export default class EntitySuggestionModal extends Component<Sig> {
         actualTypes: verification.types,
         typeWarning: !verification.typeMatchesExpected,
       });
+      this.updateDependentLookup(key);
       return true;
     } catch (error) {
       console.error(error);
@@ -441,6 +592,7 @@ export default class EntitySuggestionModal extends Component<Sig> {
           verification: 'error',
           error: 'lookup',
         });
+        this.updateDependentLookup(key);
       }
       return false;
     }
@@ -481,13 +633,15 @@ export default class EntitySuggestionModal extends Component<Sig> {
     };
   }
 
-  @action
-  async accept() {
+  async acceptWith(
+    accepting: 'accept' | 'accept-everywhere',
+    accept: (unit: EntityUnit) => string | null,
+  ) {
     this.errorMessage = undefined;
     if (!this.canAccept) {
       return;
     }
-    this.accepting = true;
+    this.accepting = accepting;
     try {
       let allValid = true;
       for (const entry of this.entities) {
@@ -502,15 +656,41 @@ export default class EntitySuggestionModal extends Component<Sig> {
       if (!allValid) {
         return;
       }
-      const errorKey = this.args.onAccept(this.unitWithOfficialUris());
+      if (
+        this.resolutions[ROOT_KEY]?.status === 'loading' &&
+        this.pendingMandatarisLookup
+      ) {
+        await this.pendingMandatarisLookup;
+      }
+      if (
+        this.entityEntries.some(
+          ({ resolution }) =>
+            resolution.status === 'loading' || !resolution.uri.trim(),
+        )
+      ) {
+        return;
+      }
+      const errorKey = accept(this.unitWithOfficialUris());
       if (errorKey) {
         this.errorMessage = this.intl.t(errorKey);
         return;
       }
       this.args.onClose();
     } finally {
-      this.accepting = false;
+      this.accepting = null;
     }
+  }
+
+  @action
+  async accept() {
+    await this.acceptWith('accept', (unit) => this.args.onAccept(unit));
+  }
+
+  @action
+  async acceptEverywhere() {
+    await this.acceptWith('accept-everywhere', (unit) =>
+      this.args.onAcceptEverywhere(unit),
+    );
   }
 
   @action
@@ -674,10 +854,18 @@ export default class EntitySuggestionModal extends Component<Sig> {
         <AuButton
           @icon={{CheckIcon}}
           @disabled={{not this.canAccept}}
-          @loading={{this.accepting}}
+          @loading={{eq this.accepting 'accept'}}
           {{on 'click' this.accept}}
         >
           {{t 'entity-discovery.accept'}}
+        </AuButton>
+        <AuButton
+          @skin='secondary'
+          @disabled={{not this.canAccept}}
+          @loading={{eq this.accepting 'accept-everywhere'}}
+          {{on 'click' this.acceptEverywhere}}
+        >
+          {{t 'entity-discovery.accept-everywhere'}}
         </AuButton>
         <AuButton
           @skin='secondary'

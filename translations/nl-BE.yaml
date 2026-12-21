@@ -1028,6 +1028,7 @@ entity-discovery:
   overlapping-suggestions: Overlappende suggesties
   close: Sluiten
   accept: accepteren
+  accept-everywhere: overal accepteren
   reject: weigeren
   mention-actions: Vermeldingsacties
   mention-modal-title: Entiteitvermelding

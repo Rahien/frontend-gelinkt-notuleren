@@ -3,6 +3,9 @@ import {
   sparqlEscapeString,
   sparqlEscapeUri,
 } from 'frontend-gelinkt-notuleren/utils/sparql';
+import { MANDATARIS_TYPE } from 'frontend-gelinkt-notuleren/utils/entity-units';
+
+export { MANDATARIS_TYPE };
 
 export const CENTRALE_VINDPLAATS_SPARQL_ENDPOINT =
   'https://centrale-vindplaats.lblod.info/sparql';
@@ -243,6 +246,18 @@ export function buildEntityLookupQuery(
   );
 }
 
+export function buildMandatarisLookupQuery(
+  mandaatUri: string,
+  persoonUri: string,
+): string {
+  return `${SPARQL_PREFIXES}
+SELECT DISTINCT ?uri WHERE {
+  ?uri a mandaat:Mandataris .
+  ?uri org:holds ${sparqlEscapeUri(mandaatUri)} .
+  ?uri mandaat:isBestuurlijkeAliasVan ${sparqlEscapeUri(persoonUri)} .
+} LIMIT 10`;
+}
+
 export function buildEntityUriVerificationQuery(uri: string): string {
   return `SELECT DISTINCT ?type WHERE {
     ${sparqlEscapeUri(uri)} a ?type .
@@ -401,14 +416,82 @@ async function performLookup(
 
 const lookupCache = new Map<string, Promise<EntityUriLookupResult>>();
 
+async function performMandatarisLookup(
+  mandaatUri: string,
+  persoonUri: string,
+  endpoint: string,
+): Promise<EntityUriLookupResult> {
+  const query = buildMandatarisLookupQuery(mandaatUri, persoonUri);
+  const bindings = await queryLookup(query, endpoint);
+  const uris = [
+    ...new Set(
+      bindings
+        .map((binding) => binding.uri?.value)
+        .filter((uri): uri is string => Boolean(uri)),
+    ),
+  ].sort();
+  if (!uris.length) {
+    return { status: 'not-found' };
+  }
+  const candidates: EntityUriCandidate[] = uris.map((uri) => ({
+    uri,
+    types: [MANDATARIS_TYPE],
+    typeMatchesExpected: true,
+  }));
+  if (candidates.length === 1) {
+    return { status: 'found', candidate: candidates[0] as EntityUriCandidate };
+  }
+  return { status: 'multiple', candidates };
+}
+
+export function lookupMandatarisUri(
+  input: {
+    mandaatUri: string;
+    persoonUri: string;
+  },
+  endpoint = CENTRALE_VINDPLAATS_SPARQL_ENDPOINT,
+): Promise<EntityUriLookupResult> {
+  const mandaatUri = input.mandaatUri.trim();
+  const persoonUri = input.persoonUri.trim();
+  if (!mandaatUri || !persoonUri) {
+    return Promise.resolve({ status: 'not-found' });
+  }
+  const key = `${endpoint}\u0000mandataris\u0000${mandaatUri}\u0000${persoonUri}`;
+  const cached = lookupCache.get(key);
+  if (cached) {
+    return cached;
+  }
+  const promise = performMandatarisLookup(
+    mandaatUri,
+    persoonUri,
+    endpoint,
+  ).catch((error: unknown) => {
+    lookupCache.delete(key);
+    throw error;
+  });
+  lookupCache.set(key, promise);
+  return promise;
+}
+
 export function lookupEntityUri(
   input: {
     type: string;
     entityText: string;
     administrativeUnitUri?: string;
+    mandaatUri?: string;
+    persoonUri?: string;
   },
   endpoint = CENTRALE_VINDPLAATS_SPARQL_ENDPOINT,
 ): Promise<EntityUriLookupResult> {
+  if (input.type === MANDATARIS_TYPE) {
+    if (input.mandaatUri && input.persoonUri) {
+      return lookupMandatarisUri(
+        { mandaatUri: input.mandaatUri, persoonUri: input.persoonUri },
+        endpoint,
+      );
+    }
+    return Promise.resolve({ status: 'not-found' });
+  }
   const key = `${endpoint}\u0000${input.type}\u0000${input.administrativeUnitUri ?? ''}\u0000${normaliseEntityText(input.entityText)}`;
   const cached = lookupCache.get(key);
   if (cached) {

@@ -395,22 +395,77 @@ function suggestionKey(suggestion: EntitySuggestion): string {
  * Duplicate occurrences are intentional: each occurrence owns its own node and
  * triple. Only an identical node around the exact same range is skipped.
  */
-export function acceptEntityUnit(
-  controller: SayController,
+function normaliseEntityText(value: string): string {
+  return value.trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+function suggestionMatchesEntity(
+  suggestion: EntitySuggestion,
+  current: EntitySuggestion,
+): boolean {
+  return (
+    suggestion.type === current.type &&
+    normaliseEntityText(suggestion.entityText) ===
+      normaliseEntityText(current.entityText)
+  );
+}
+
+function unitWithOfficialUris(
   unit: EntityUnit,
+  source: EntityUnit,
+): EntityUnit | null {
+  const rootUri = source.root.officialUri?.trim();
+  if (!rootUri) {
+    return null;
+  }
+  const members: EntityUnitMember[] = [];
+  for (const member of unit.members) {
+    const sourceMember =
+      source.members.find(
+        (candidate) =>
+          candidate.role === member.role &&
+          candidate.suggestion.type === member.suggestion.type &&
+          normaliseEntityText(candidate.suggestion.entityText) ===
+            normaliseEntityText(member.suggestion.entityText),
+      ) ??
+      source.members.find(
+        (candidate) =>
+          candidate.role === member.role &&
+          candidate.suggestion.type === member.suggestion.type,
+      );
+    const uri = sourceMember?.suggestion.officialUri?.trim();
+    if (!uri) {
+      return null;
+    }
+    members.push({
+      ...member,
+      suggestion: { ...member.suggestion, officialUri: uri },
+    });
+  }
+  return {
+    ...unit,
+    root: { ...unit.root, officialUri: rootUri },
+    members,
+  };
+}
+
+function acceptEntityUnits(
+  controller: SayController,
+  units: EntityUnit[],
   decisionUri: string | undefined,
 ): AcceptEntityUnitResult {
   if (!decisionUri) {
     return { ok: false, reason: 'no-decision' };
   }
 
-  const entities = [
-    unit.root,
-    ...unit.members.map(({ suggestion }) => suggestion),
-  ].map((suggestion) => ({
-    suggestion,
-    uri: suggestion.officialUri?.trim() ?? '',
-  }));
+  const entities = units.flatMap((unit) =>
+    [unit.root, ...unit.members.map(({ suggestion }) => suggestion)].map(
+      (suggestion) => ({
+        suggestion,
+        uri: suggestion.officialUri?.trim() ?? '',
+      }),
+    ),
+  );
 
   if (!entities.length || entities.some(({ uri }) => !uri)) {
     return { ok: false, reason: 'no-uris' };
@@ -545,9 +600,12 @@ export function acceptEntityUnit(
     controller.mainEditorState,
   );
   const acceptedSuggestionKeys = new Set(
-    [unit.root, ...unit.members.map(({ suggestion }) => suggestion)].map(
-      suggestionKey,
-    ),
+    units
+      .flatMap((unit) => [
+        unit.root,
+        ...unit.members.map(({ suggestion }) => suggestion),
+      ])
+      .map(suggestionKey),
   );
   const remainingSuggestions = (pluginState?.suggestions ?? []).filter(
     (suggestion) => !acceptedSuggestionKeys.has(suggestionKey(suggestion)),
@@ -559,6 +617,70 @@ export function acceptEntityUnit(
 
   controller.mainEditorView.dispatch(tr);
   return { ok: true };
+}
+
+export function acceptEntityUnit(
+  controller: SayController,
+  unit: EntityUnit,
+  decisionUri: string | undefined,
+): AcceptEntityUnitResult {
+  return acceptEntityUnits(controller, [unit], decisionUri);
+}
+
+export function acceptEntityEverywhere(
+  controller: SayController,
+  unit: EntityUnit,
+  decisionUri: string | undefined,
+): AcceptEntityUnitResult {
+  const pluginState = entityDiscoveryPluginKey.getState(
+    controller.mainEditorState,
+  );
+  const units: EntityUnit[] = [];
+  const coveredSuggestionKeys = new Set<string>();
+  const addUnit = (candidate: EntityUnit | null) => {
+    if (!candidate) {
+      return;
+    }
+    units.push(candidate);
+    for (const suggestion of [
+      candidate.root,
+      ...candidate.members.map(({ suggestion }) => suggestion),
+    ]) {
+      coveredSuggestionKeys.add(suggestionKey(suggestion));
+    }
+  };
+
+  for (const candidate of pluginState?.units ?? []) {
+    if (!suggestionMatchesEntity(candidate.root, unit.root)) {
+      continue;
+    }
+    addUnit(unitWithOfficialUris(candidate, unit));
+  }
+
+  const rootUri = unit.root.officialUri?.trim();
+  if (rootUri) {
+    for (const suggestion of pluginState?.suggestions ?? []) {
+      if (
+        !suggestionMatchesEntity(suggestion, unit.root) ||
+        coveredSuggestionKeys.has(suggestionKey(suggestion))
+      ) {
+        continue;
+      }
+      addUnit({
+        id: `everywhere-${suggestionKey(suggestion)}`,
+        root: { ...suggestion, officialUri: rootUri },
+        rootIndex: -1,
+        members: [],
+        relations: suggestion.relations ?? [],
+      });
+    }
+  }
+
+  if (!coveredSuggestionKeys.has(suggestionKey(unit.root))) {
+    addUnit(unit);
+  }
+  const targetUnits = units.length ? units : [unit];
+  return acceptEntityUnits(controller, targetUnits, decisionUri);
 }
 
 export function rejectEntityUnit(

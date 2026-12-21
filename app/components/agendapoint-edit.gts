@@ -75,12 +75,14 @@ import DiscoverEntitiesButton from 'frontend-gelinkt-notuleren/components/editor
 import EntityDiscoveryOverlay from 'frontend-gelinkt-notuleren/components/editor-plugins/entity-discovery/entity-discovery-overlay';
 import EntitySuggestionModal from 'frontend-gelinkt-notuleren/components/editor-plugins/entity-discovery/entity-suggestion-modal';
 import {
+  acceptEntityEverywhere,
   acceptEntityUnit,
   rejectEntityUnit,
   getEntityDiscoveryTurtle,
   getEntitySuggestions,
   getSelectedEntityUnit,
   setSelectedEntityUnit,
+  type AcceptEntityUnitResult,
   type EntityUnit,
 } from 'frontend-gelinkt-notuleren/editor-plugins/entity-discovery-plugin';
 import {
@@ -257,16 +259,7 @@ export default class AgendapointsEditController extends Component<AgendapointEdi
     return context;
   }
 
-  @action
-  acceptEntitySuggestion(unit: EntityUnit): string | null {
-    if (!this.controller) {
-      return 'entity-discovery.mention-insert-error';
-    }
-    const result = acceptEntityUnit(
-      this.controller,
-      unit,
-      this.entityDiscoveryDecisionUri,
-    );
+  entityAcceptanceError(result: AcceptEntityUnitResult): string | null {
     if (result.ok) {
       return null;
     }
@@ -280,6 +273,30 @@ export default class AgendapointsEditController extends Component<AgendapointEdi
       default:
         return 'entity-discovery.mention-insert-error';
     }
+  }
+
+  @action
+  acceptEntitySuggestion(unit: EntityUnit): string | null {
+    if (!this.controller) {
+      return 'entity-discovery.mention-insert-error';
+    }
+    return this.entityAcceptanceError(
+      acceptEntityUnit(this.controller, unit, this.entityDiscoveryDecisionUri),
+    );
+  }
+
+  @action
+  acceptEntitySuggestionEverywhere(unit: EntityUnit): string | null {
+    if (!this.controller) {
+      return 'entity-discovery.mention-insert-error';
+    }
+    return this.entityAcceptanceError(
+      acceptEntityEverywhere(
+        this.controller,
+        unit,
+        this.entityDiscoveryDecisionUri,
+      ),
+    );
   }
 
   @action
@@ -668,6 +685,7 @@ export default class AgendapointsEditController extends Component<AgendapointEdi
         @decisionUri={{this.entityDiscoveryDecisionUri}}
         @administrativeUnitUri={{this.currentSession.group?.uri}}
         @onAccept={{this.acceptEntitySuggestion}}
+        @onAcceptEverywhere={{this.acceptEntitySuggestionEverywhere}}
         @onReject={{this.rejectEntitySuggestion}}
         @onClose={{this.closeEntitySuggestionModal}}
       />
