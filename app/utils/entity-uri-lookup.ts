@@ -97,6 +97,11 @@ export function normaliseEntityText(value: string): string {
   return value.trim().toLowerCase().replace(/\s+/g, ' ');
 }
 
+function virtuosoContainsLiteral(value: string): string {
+  const escaped = normaliseEntityText(value).replace(/['\\]/g, '\\$&');
+  return sparqlEscapeString(`'${escaped}'`);
+}
+
 function isPersonType(type: string): boolean {
   return PERSON_TYPES.includes(type);
 }
@@ -149,30 +154,18 @@ SELECT DISTINCT ?uri ?familyName ?actualType WHERE {
   }
   ?uri a ?actualType .
   ${unitConstraint}
-  VALUES (?familyToken) {
-    (${sparqlEscapeString(tokens[0] as string)})
-  }
   VALUES ?lastnamePred {
     ${PERSON_SINGLE_FAMILY_NAME_PREDICATES.map(sparqlEscapeUri).join('\n    ')}
   }
   ?uri ?lastnamePred ?familyName .
-  FILTER (LCASE(STR(?familyName)) = ?familyToken)
+  ?familyName bif:contains ${virtuosoContainsLiteral(tokens[0] as string)} .
 } LIMIT ${RESULT_LIMIT}`;
   }
 
   const pairs = nameTokenPairs(entityText);
   const branches: string[] = [];
-  if (pairs.length) {
-    const values = pairs
-      .map(
-        ([given, family]) =>
-          `(${sparqlEscapeString(given)} ${sparqlEscapeString(family)})`,
-      )
-      .join('\n      ');
+  for (const [given, family] of pairs) {
     branches.push(`{
-      VALUES (?givenToken ?familyToken) {
-        ${values}
-      }
       VALUES ?firstnamePred {
         ${PERSON_GIVEN_NAME_PREDICATES.map(sparqlEscapeUri).join('\n        ')}
       }
@@ -181,13 +174,13 @@ SELECT DISTINCT ?uri ?familyName ?actualType WHERE {
       }
       ?uri ?firstnamePred ?givenName .
       ?uri ?lastnamePred ?familyName .
-      FILTER (LCASE(STR(?givenName)) = ?givenToken &&
-        LCASE(STR(?familyName)) = ?familyToken)
+      ?givenName bif:contains ${virtuosoContainsLiteral(given)} .
+      ?familyName bif:contains ${virtuosoContainsLiteral(family)} .
     }`);
   }
   branches.push(`{
       ?uri foaf:name ?fullName .
-      FILTER (LCASE(STR(?fullName)) = ${sparqlEscapeString(text)})
+      ?fullName bif:contains ${virtuosoContainsLiteral(text)} .
     }`);
 
   return `${SPARQL_PREFIXES}
@@ -209,7 +202,7 @@ function buildNonPersonLookupQuery(
   entityText: string,
   administrativeUnitUri?: string,
 ): string {
-  const textLiteral = sparqlEscapeString(normaliseEntityText(entityText));
+  const textLiteral = virtuosoContainsLiteral(entityText);
   const pathConfig = ENTITY_LABEL_PATHS.find(({ type: configType }) => {
     return configType === type;
   });
@@ -218,16 +211,19 @@ function buildNonPersonLookupQuery(
       ? `?uri ${pathConfig.path} ${sparqlEscapeUri(administrativeUnitUri)} .`
       : '';
   const pathToLabel = pathConfig?.pathToLabel;
-  const labelPattern = pathToLabel
-    ? `?uri ${pathToLabel} (skos:prefLabel|rdfs:label|dct:title) ?label .`
-    : '?uri skos:prefLabel|rdfs:label|dct:title ?label .';
+  const labelPath = pathToLabel
+    ? `?uri ${pathToLabel.replace(/\/\s*$/, '')} ?labelSubject .
+    `
+    : '';
+  const labelSubject = pathToLabel ? '?labelSubject' : '?uri';
   return `${SPARQL_PREFIXES}
 SELECT DISTINCT ?uri ?label ?actualType WHERE {
+  VALUES ?p { skos:prefLabel rdfs:label dct:title }
   ?uri a ?actualType .
   ${pathConstraint}
   {
-    ${labelPattern}
-    FILTER (LCASE(STR(?label)) = ${textLiteral})
+    ${labelPath}${labelSubject} ?p ?label .
+    ?label bif:contains ${textLiteral} .
   }
 } LIMIT ${RESULT_LIMIT}`;
 }

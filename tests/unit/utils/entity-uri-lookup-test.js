@@ -70,8 +70,10 @@ module('Unit | Utils | entity-uri-lookup', function (hooks) {
         `?mandataris org:holds / ^org:hasPost / mandaat:isTijdspecialisatieVan? / besluit:bestuurt <${UNIT_URI}> .`,
       ),
     );
-    assert.ok(query.includes('("""robin""" """gouwy""")'));
-    assert.ok(query.includes('("""gouwy""" """robin""")'));
+    assert.ok(query.includes('?givenName bif:contains """\'robin\'""" .'));
+    assert.ok(query.includes('?familyName bif:contains """\'gouwy\'""" .'));
+    assert.ok(query.includes('?givenName bif:contains """\'gouwy\'""" .'));
+    assert.ok(query.includes('?familyName bif:contains """\'robin\'""" .'));
     assert.ok(query.includes('<http://xmlns.com/foaf/0.1/firstName>'));
     assert.ok(query.includes('<http://xmlns.com/foaf/0.1/familyName>'));
     assert.ok(
@@ -80,7 +82,8 @@ module('Unit | Utils | entity-uri-lookup', function (hooks) {
       ),
     );
     assert.ok(query.includes('?uri foaf:name ?fullName .'));
-    assert.ok(query.includes('"""robin gouwy"""'));
+    assert.ok(query.includes('?fullName bif:contains """\'robin gouwy\'""" .'));
+    assert.notOk(query.includes('LCASE(STR('));
   });
 
   test('single-token person lookup assumes a family name', function (assert) {
@@ -88,12 +91,12 @@ module('Unit | Utils | entity-uri-lookup', function (hooks) {
       administrativeUnitUri: UNIT_URI,
     });
 
-    assert.ok(query.includes('VALUES (?familyToken)'));
-    assert.ok(query.includes('("""gouwy""")'));
+    assert.ok(query.includes('?familyName bif:contains """\'gouwy\'""" .'));
     assert.notOk(query.includes('VALUES (?givenToken ?familyToken)'));
     assert.ok(query.includes('<http://xmlns.com/foaf/0.1/familyName>'));
     assert.notOk(query.includes('<http://xmlns.com/foaf/0.1/firstName>'));
     assert.notOk(query.includes('foaf:name'));
+    assert.notOk(query.includes('LCASE(STR('));
   });
 
   test('non-person lookup does not tokenize or restrict the type', function (assert) {
@@ -102,10 +105,13 @@ module('Unit | Utils | entity-uri-lookup', function (hooks) {
     assert.ok(query.includes('?uri a ?actualType .'));
     assert.notOk(query.includes(`a <${ORGANISATION_TYPE}>`));
     assert.ok(
-      query.includes('?uri skos:prefLabel|rdfs:label|dct:title ?label .'),
+      query.includes('VALUES ?p { skos:prefLabel rdfs:label dct:title }'),
     );
+    assert.ok(query.includes('?uri ?p ?label .'));
+    assert.notOk(query.includes('skos:prefLabel|rdfs:label|dct:title'));
     assert.notOk(query.includes('org:role'));
-    assert.ok(query.includes('LCASE(STR(?label)) = """stad gent"""'));
+    assert.ok(query.includes('?label bif:contains """\'stad gent\'""" .'));
+    assert.notOk(query.includes('LCASE(STR('));
     assert.notOk(query.includes('givenToken'));
     assert.notOk(query.includes('firstName'));
   });
@@ -121,12 +127,11 @@ module('Unit | Utils | entity-uri-lookup', function (hooks) {
       ),
     );
     assert.notOk(query.includes(`a <${MANDAAT_TYPE}>`));
-    assert.ok(
-      query.includes(
-        '?uri org:role / (skos:prefLabel|rdfs:label|dct:title) ?label .',
-      ),
-    );
-    assert.ok(query.includes('LCASE(STR(?label)) = """gemeenteraad"""'));
+    assert.ok(query.includes('?uri org:role ?labelSubject .'));
+    assert.ok(query.includes('?labelSubject ?p ?label .'));
+    assert.notOk(query.includes('skos:prefLabel|rdfs:label|dct:title'));
+    assert.ok(query.includes('?label bif:contains """\'gemeenteraad\'""" .'));
+    assert.notOk(query.includes('LCASE(STR('));
   });
 
   test('candidate ranking matches person given and family names in any order', function (assert) {
