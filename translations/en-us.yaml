@@ -1026,6 +1026,15 @@ entity-discovery:
   mention-actions: Mention actions
   mention-modal-title: Entity mention
   entity-uri: URI
+  uri-searching: Searching for official URI…
+  uri-multiple-matches: Multiple entities found. Choose the correct entity.
+  uri-placeholder: Enter the official URI
+  uri-checking: Checking URI…
+  uri-verified: URI found
+  uri-invalid-syntax: Enter a valid absolute URI.
+  uri-not-found: This URI was not found in the central reference source.
+  uri-lookup-failed: The central reference source could not be reached.
+  uri-type-warning: 'Warning: this is a different entity type than expected:'
   remove: Remove
   save: Save
   mention-overlap-error: This mention partially overlaps an existing mention. Mentions can only be fully nested.

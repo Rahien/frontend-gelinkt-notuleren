@@ -14,6 +14,7 @@ export interface EntityRelation {
 export interface EntitySuggestion {
   id?: string;
   uri?: string;
+  officialUri?: string;
   start: number;
   end: number;
   type: string;

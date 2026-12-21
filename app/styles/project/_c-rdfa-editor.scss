@@ -154,6 +154,62 @@
   color: var(--au-red-600);
 }
 
+.say-entity-uri-list,
+.say-entity-uri__candidates {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.say-entity-uri-list__item {
+  padding: 0.8rem 0;
+  border-bottom: 0.1rem solid var(--au-gray-200);
+}
+
+.say-entity-uri-list__item:last-child {
+  border-bottom: 0;
+}
+
+.say-entity-uri-list__heading {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin-bottom: 0.4rem;
+}
+
+.say-entity-uri {
+  padding-left: 1.8rem;
+}
+
+.say-entity-uri__status,
+.say-entity-uri__warning {
+  margin: 0.4rem 0;
+  font-size: 1.3rem;
+}
+
+.say-entity-uri__warning {
+  color: var(--au-orange-700);
+}
+
+.say-entity-uri__candidate {
+  display: flex;
+  align-items: baseline;
+  gap: 0.6rem;
+  padding: 0.2rem 0;
+  font-size: 1.3rem;
+}
+
+.say-entity-uri__candidate-label {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.6rem;
+  cursor: pointer;
+}
+
+.say-entity-uri__candidate code {
+  word-break: break-all;
+}
+
 // Start/end markers for overlapping suggestions and mandataris units.
 .say-entity-marker {
   position: relative;

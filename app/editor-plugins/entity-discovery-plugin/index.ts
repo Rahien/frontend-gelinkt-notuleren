@@ -328,8 +328,8 @@ function getEntityMentionRanges(
   return ranges;
 }
 
-function mentionKey(uri: string, textFrom: number, textTo: number): string {
-  return `${uri}\u0000${textFrom}\u0000${textTo}`;
+function intervalKey(textFrom: number, textTo: number): string {
+  return `${textFrom}\u0000${textTo}`;
 }
 
 function filterAcceptedSuggestions(
@@ -340,21 +340,14 @@ function filterAcceptedSuggestions(
     return suggestions;
   }
   const { text, positions } = extractPlainText(doc);
-  const acceptedKeys = new Set<string>();
+  const acceptedIntervals = new Set<string>();
   for (const mention of getEntityMentionRanges(doc, positions)) {
-    const uri = getEntityMentionEntityUri(mention.node)?.trim();
-    if (uri) {
-      acceptedKeys.add(mentionKey(uri, mention.textFrom, mention.textTo));
-    }
+    acceptedIntervals.add(intervalKey(mention.textFrom, mention.textTo));
   }
-  if (!acceptedKeys.size) {
+  if (!acceptedIntervals.size) {
     return suggestions;
   }
   return suggestions.filter((suggestion) => {
-    const uri = suggestion.uri?.trim();
-    if (!uri) {
-      return true;
-    }
     const span = resolveSuggestionSpan(suggestion, text.length, positions);
     if (!span) {
       return true;
@@ -363,8 +356,8 @@ function filterAcceptedSuggestions(
     if (!interval) {
       return true;
     }
-    return !acceptedKeys.has(
-      mentionKey(uri, interval.textFrom, interval.textTo),
+    return !acceptedIntervals.has(
+      intervalKey(interval.textFrom, interval.textTo),
     );
   });
 }
@@ -381,6 +374,13 @@ function rangesCross(
   const aContainsB = aFrom <= bFrom && aTo >= bTo;
   const bContainsA = bFrom <= aFrom && bTo >= aTo;
   return !aContainsB && !bContainsA;
+}
+
+function suggestionKey(suggestion: EntitySuggestion): string {
+  if (suggestion.id != null) {
+    return `id:${suggestion.id}`;
+  }
+  return `${suggestion.type}:${suggestion.start}:${suggestion.end}:${suggestion.entityText}`;
 }
 
 /**
@@ -407,16 +407,12 @@ export function acceptEntityUnit(
   const entities = [
     unit.root,
     ...unit.members.map(({ suggestion }) => suggestion),
-  ]
-    .map((suggestion) => ({
-      suggestion,
-      uri: suggestion.uri?.trim(),
-    }))
-    .filter((entity): entity is { suggestion: EntitySuggestion; uri: string } =>
-      Boolean(entity.uri),
-    );
+  ].map((suggestion) => ({
+    suggestion,
+    uri: suggestion.officialUri?.trim() ?? '',
+  }));
 
-  if (!entities.length) {
+  if (!entities.length || entities.some(({ uri }) => !uri)) {
     return { ok: false, reason: 'no-uris' };
   }
 
@@ -548,12 +544,13 @@ export function acceptEntityUnit(
   const pluginState = entityDiscoveryPluginKey.getState(
     controller.mainEditorState,
   );
-  const acceptedSuggestions = new Set([
-    unit.root,
-    ...unit.members.map(({ suggestion }) => suggestion),
-  ]);
+  const acceptedSuggestionKeys = new Set(
+    [unit.root, ...unit.members.map(({ suggestion }) => suggestion)].map(
+      suggestionKey,
+    ),
+  );
   const remainingSuggestions = (pluginState?.suggestions ?? []).filter(
-    (suggestion) => !acceptedSuggestions.has(suggestion),
+    (suggestion) => !acceptedSuggestionKeys.has(suggestionKey(suggestion)),
   );
   tr.setMeta(entityDiscoveryPluginKey, {
     suggestions: remainingSuggestions,
@@ -562,6 +559,27 @@ export function acceptEntityUnit(
 
   controller.mainEditorView.dispatch(tr);
   return { ok: true };
+}
+
+export function rejectEntityUnit(
+  controller: SayController,
+  unit: EntityUnit,
+): void {
+  const pluginState = entityDiscoveryPluginKey.getState(
+    controller.mainEditorState,
+  );
+  if (!pluginState) {
+    return;
+  }
+  const rejectedSuggestionKeys = new Set(
+    [unit.root, ...unit.members.map(({ suggestion }) => suggestion)].map(
+      suggestionKey,
+    ),
+  );
+  const remainingSuggestions = pluginState.suggestions.filter(
+    (suggestion) => !rejectedSuggestionKeys.has(suggestionKey(suggestion)),
+  );
+  setEntitySuggestions(controller, remainingSuggestions, pluginState.turtle);
 }
 
 function createDecorations(

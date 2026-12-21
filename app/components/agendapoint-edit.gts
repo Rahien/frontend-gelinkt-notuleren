@@ -53,6 +53,7 @@ import { fixArticleConnections } from 'frontend-gelinkt-notuleren/utils/fix-arti
 import type StoreService from 'frontend-gelinkt-notuleren/services/gn-store';
 import type DocumentService from 'frontend-gelinkt-notuleren/services/document-service';
 import type AgendapointEditorService from 'frontend-gelinkt-notuleren/services/editor/agendapoint';
+import type CurrentSessionService from 'frontend-gelinkt-notuleren/services/current-session';
 import type EditorDocumentModel from 'frontend-gelinkt-notuleren/models/editor-document';
 import ConceptModel from 'frontend-gelinkt-notuleren/models/concept';
 import BehandelingVanAgendapunt from 'frontend-gelinkt-notuleren/models/behandeling-van-agendapunt';
@@ -75,6 +76,7 @@ import EntityDiscoveryOverlay from 'frontend-gelinkt-notuleren/components/editor
 import EntitySuggestionModal from 'frontend-gelinkt-notuleren/components/editor-plugins/entity-discovery/entity-suggestion-modal';
 import {
   acceptEntityUnit,
+  rejectEntityUnit,
   getEntityDiscoveryTurtle,
   getEntitySuggestions,
   getSelectedEntityUnit,
@@ -111,6 +113,7 @@ export default class AgendapointsEditController extends Component<AgendapointEdi
   @service declare intl: IntlService;
   @service('editor/agendapoint')
   declare agendapointEditor: AgendapointEditorService;
+  @service declare currentSession: CurrentSessionService;
   @service declare arDesignLoader: ArDesignLoaderService;
 
   @tracked hasDocumentValidationErrors = false;
@@ -276,6 +279,13 @@ export default class AgendapointsEditController extends Component<AgendapointEdi
         return 'entity-discovery.mention-no-uri-error';
       default:
         return 'entity-discovery.mention-insert-error';
+    }
+  }
+
+  @action
+  rejectEntitySuggestion(unit: EntityUnit) {
+    if (this.controller) {
+      rejectEntityUnit(this.controller, unit);
     }
   }
 
@@ -656,7 +666,9 @@ export default class AgendapointsEditController extends Component<AgendapointEdi
         @types={{this.entityDiscoveryTypes}}
         @turtle={{this.entityDiscoveryTurtle}}
         @decisionUri={{this.entityDiscoveryDecisionUri}}
+        @administrativeUnitUri={{this.currentSession.group?.uri}}
         @onAccept={{this.acceptEntitySuggestion}}
+        @onReject={{this.rejectEntitySuggestion}}
         @onClose={{this.closeEntitySuggestionModal}}
       />
     {{/if}}
