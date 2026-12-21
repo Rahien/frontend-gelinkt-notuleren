@@ -1031,6 +1031,9 @@ entity-discovery:
   reject: weigeren
   mention-actions: Vermeldingsacties
   mention-modal-title: Entiteitvermelding
+  search-text: Zoektekst
+  search-text-placeholder: Voer tekst in om te zoeken
+  search: Zoeken
   entity-uri: URI
   uri-searching: Officiële URI zoeken…
   uri-multiple-matches: Meerdere entiteiten gevonden. Kies de juiste entiteit.

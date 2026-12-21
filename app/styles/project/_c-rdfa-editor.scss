@@ -181,6 +181,34 @@
   padding-left: 1.8rem;
 }
 
+.say-entity-uri__search {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.6rem;
+  margin-bottom: 0.6rem;
+}
+
+.say-entity-uri__search .say-entity-mention__uri-label {
+  flex: 1;
+  min-width: 0;
+}
+
+.say-entity-uri__search-button {
+  padding: 0.4rem 0.8rem;
+  border: 0.1rem solid var(--au-blue-500);
+  border-radius: 0.2rem;
+  background-color: var(--au-white);
+  color: var(--au-blue-700);
+  font-size: 1.3rem;
+  cursor: pointer;
+}
+
+.say-entity-uri__search-button:hover,
+.say-entity-uri__search-button:focus-visible {
+  background-color: var(--au-blue-500);
+  color: var(--au-white);
+}
+
 .say-entity-uri__status,
 .say-entity-uri__warning {
   margin: 0.4rem 0;

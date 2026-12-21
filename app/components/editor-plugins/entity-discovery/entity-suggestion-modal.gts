@@ -66,6 +66,7 @@ interface EntityEntry {
   suggestion: EntitySuggestion;
   typeLabel: string;
   entityText: string;
+  searchText: string;
   color?: EntityTypeColor;
   resolution: EntityResolution;
 }
@@ -101,9 +102,11 @@ export default class EntitySuggestionModal extends Component<Sig> {
   @service declare currentSession: CurrentSessionService;
   @tracked errorMessage?: string;
   @tracked resolutions: Record<string, EntityResolution> = {};
+  @tracked searchTexts: Record<string, string> = {};
   @tracked accepting = false;
 
   lookupGeneration = 0;
+  lookupTokens: Record<string, number> = {};
 
   constructor(owner: unknown, args: Sig['Args']) {
     super(owner, args);
@@ -115,10 +118,10 @@ export default class EntitySuggestionModal extends Component<Sig> {
     super.willDestroy();
   }
 
-  get entities(): Omit<EntityEntry, 'resolution'>[] {
+  get entities(): Omit<EntityEntry, 'resolution' | 'searchText'>[] {
     const root = this.args.unit.root;
     const types = this.types;
-    const entries: Omit<EntityEntry, 'resolution'>[] = [
+    const entries: Omit<EntityEntry, 'resolution' | 'searchText'>[] = [
       {
         key: ROOT_KEY,
         suggestion: root,
@@ -147,6 +150,7 @@ export default class EntitySuggestionModal extends Component<Sig> {
   get entityEntries(): EntityEntry[] {
     return this.entities.map((entry) => ({
       ...entry,
+      searchText: this.searchTexts[entry.key] ?? entry.suggestion.entityText,
       resolution: this.resolutions[entry.key] ?? loadingResolution(),
     }));
   }
@@ -218,8 +222,12 @@ export default class EntitySuggestionModal extends Component<Sig> {
   @action
   startLookups() {
     this.lookupGeneration++;
+    this.lookupTokens = {};
     this.errorMessage = undefined;
     this.resolutions = {};
+    this.searchTexts = Object.fromEntries(
+      this.entities.map(({ key, suggestion }) => [key, suggestion.entityText]),
+    );
     const generation = this.lookupGeneration;
     for (const entry of this.entities) {
       void this.lookupEntity(entry.key, entry.suggestion, generation);
@@ -235,15 +243,19 @@ export default class EntitySuggestionModal extends Component<Sig> {
     key: string,
     suggestion: EntitySuggestion,
     generation: number,
+    entityText = suggestion.entityText,
   ) {
+    const token = (this.lookupTokens[key] = (this.lookupTokens[key] ?? 0) + 1);
+    const isCurrent = () =>
+      generation === this.lookupGeneration && token === this.lookupTokens[key];
     try {
       const result = await lookupEntityUri({
         type: suggestion.type,
-        entityText: suggestion.entityText,
+        entityText,
         administrativeUnitUri:
           this.args.administrativeUnitUri || this.currentSession.group?.uri,
       });
-      if (generation !== this.lookupGeneration) {
+      if (!isCurrent()) {
         return;
       }
       if (result.status === 'found') {
@@ -275,7 +287,7 @@ export default class EntitySuggestionModal extends Component<Sig> {
         });
       }
     } catch (error) {
-      if (generation !== this.lookupGeneration) {
+      if (!isCurrent()) {
         return;
       }
       console.error(error);
@@ -288,6 +300,34 @@ export default class EntitySuggestionModal extends Component<Sig> {
         actualTypes: [],
         typeWarning: false,
       });
+    }
+  }
+
+  @action
+  updateSearchText(key: string, event: Event) {
+    const searchText = (event.target as HTMLInputElement).value;
+    this.searchTexts = { ...this.searchTexts, [key]: searchText };
+  }
+
+  @action
+  searchEntity(key: string, suggestion: EntitySuggestion) {
+    const entityText = (this.searchTexts[key] ?? suggestion.entityText).trim();
+    if (!entityText) {
+      return;
+    }
+    this.setResolution(key, loadingResolution());
+    void this.lookupEntity(key, suggestion, this.lookupGeneration, entityText);
+  }
+
+  @action
+  searchOnKeydown(
+    key: string,
+    suggestion: EntitySuggestion,
+    event: KeyboardEvent,
+  ) {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      this.searchEntity(key, suggestion);
     }
   }
 
@@ -502,6 +542,34 @@ export default class EntitySuggestionModal extends Component<Sig> {
                     {{entry.entityText}}</span>
                 </div>
                 <div class='say-entity-uri'>
+                  <div class='say-entity-uri__search'>
+                    <label class='say-entity-mention__uri-label'>
+                      {{t 'entity-discovery.search-text'}}
+                      <input
+                        type='text'
+                        class='say-entity-mention__uri-input'
+                        value={{entry.searchText}}
+                        placeholder={{t
+                          'entity-discovery.search-text-placeholder'
+                        }}
+                        {{on 'input' (fn this.updateSearchText entry.key)}}
+                        {{on
+                          'keydown'
+                          (fn this.searchOnKeydown entry.key entry.suggestion)
+                        }}
+                      />
+                    </label>
+                    <button
+                      type='button'
+                      class='say-entity-uri__search-button'
+                      {{on
+                        'click'
+                        (fn this.searchEntity entry.key entry.suggestion)
+                      }}
+                    >
+                      {{t 'entity-discovery.search'}}
+                    </button>
+                  </div>
                   {{#if (eq entry.resolution.status 'loading')}}
                     <p class='say-entity-uri__status'>
                       {{t 'entity-discovery.uri-searching'}}

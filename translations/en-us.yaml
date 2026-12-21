@@ -1025,6 +1025,9 @@ entity-discovery:
   reject: reject
   mention-actions: Mention actions
   mention-modal-title: Entity mention
+  search-text: Search text
+  search-text-placeholder: Enter text to search for
+  search: Search
   entity-uri: URI
   uri-searching: Searching for official URI…
   uri-multiple-matches: Multiple entities found. Choose the correct entity.
