@@ -262,6 +262,16 @@
   margin-top: 0;
 }
 
+.au-c-scanner--blue {
+  pointer-events: auto;
+
+  .au-c-scanner__bar {
+    background-color: $au-blue-300;
+    border-right-color: $au-blue-300;
+    animation-name: move-blue;
+  }
+}
+
 @keyframes move {
   0% {
     width: 0;
@@ -271,6 +281,18 @@
   100% {
     width: 100%;
     background-color: rgba($au-yellow-300, 0.5);
+  }
+}
+
+@keyframes move-blue {
+  0% {
+    width: 0;
+    background-color: rgba($au-white, 0.5);
+  }
+
+  100% {
+    width: 100%;
+    background-color: rgba($au-blue-300, 0.5);
   }
 }
 

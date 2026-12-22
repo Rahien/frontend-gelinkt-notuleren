@@ -27,6 +27,275 @@
   }
 }
 
+// Suggested entities returned by the entity extraction service.
+.say-entity-suggestion {
+  --say-entity-background: var(--au-yellow-100);
+  --say-entity-background-soft: var(--au-yellow-100);
+  --say-entity-background-hover: var(--au-yellow-200);
+  --say-entity-border: var(--au-yellow-400);
+  --say-entity-border-hover: var(--au-orange-500);
+
+  position: relative;
+  background-color: var(
+    --say-entity-background-soft,
+    var(--say-entity-background)
+  );
+  border-bottom: 0.2rem dotted var(--say-entity-border);
+  border-radius: 0.2rem;
+  cursor: pointer;
+  padding-bottom: 0.1rem;
+  transition:
+    background-color var(--au-transition),
+    box-shadow var(--au-transition),
+    opacity var(--au-transition);
+}
+
+.say-entity-suggestion--active {
+  z-index: 1;
+  background-color: var(--say-entity-background-hover);
+  border-bottom-color: var(--say-entity-border-hover);
+  box-shadow: 0 0 0 0.2rem var(--say-entity-border-hover);
+}
+
+// Member cues inside a mandataris unit (mandaat / persoon).
+.say-entity-member {
+  cursor: pointer;
+  border-bottom: 0.2rem solid var(--say-entity-border);
+  padding-bottom: 0.1rem;
+  transition:
+    border-color var(--au-transition),
+    opacity var(--au-transition);
+}
+
+.say-entity-member--mandaat {
+  border-bottom-style: dotted;
+}
+
+.say-entity-member--persoon {
+  border-bottom-style: solid;
+}
+
+.say-entity-member--active {
+  border-bottom-color: var(--say-entity-border-hover);
+}
+
+// Accepted entity mentions. Unlike the transient suggestions above, these wrap
+// the actual document text and carry the persisted RDFa.
+.say-entity-mention {
+  background-color: var(--au-blue-100);
+  border-bottom: 0.2rem solid var(--au-blue-500);
+  border-radius: 0.2rem;
+}
+
+.say-entity-mention [data-slot] {
+  display: inline;
+}
+
+.say-entity-mention__editable {
+  outline: none;
+}
+
+.say-entity-mention__trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.4rem;
+  height: 1.4rem;
+  margin-left: 0.2rem;
+  padding: 0;
+  border: 0.1rem solid var(--au-blue-500);
+  border-radius: 0.2rem;
+  background-color: var(--au-white);
+  color: var(--au-blue-700);
+  line-height: 1;
+  vertical-align: middle;
+  cursor: pointer;
+}
+
+.say-entity-mention__trigger:hover,
+.say-entity-mention__trigger:focus-visible {
+  background-color: var(--au-blue-500);
+  color: var(--au-white);
+}
+
+.say-entity-mention__uri-label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  width: 100%;
+  font-size: 1.3rem;
+}
+
+.say-entity-mention__uri-input {
+  width: 100%;
+  padding: 0.4rem 0.6rem;
+  border: 0.1rem solid var(--au-gray-300);
+  border-radius: 0.2rem;
+  font-size: 1.4rem;
+}
+
+.say-entity-mention-error {
+  margin-top: 0.8rem;
+  color: var(--au-red-600);
+}
+
+.say-entity-uri-list,
+.say-entity-uri__candidates {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.say-entity-uri-list__item {
+  padding: 0.8rem 0;
+  border-bottom: 0.1rem solid var(--au-gray-200);
+}
+
+.say-entity-uri-list__item:last-child {
+  border-bottom: 0;
+}
+
+.say-entity-uri-list__heading {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin-bottom: 0.4rem;
+}
+
+.say-entity-uri {
+  padding-left: 1.8rem;
+}
+
+.say-entity-uri__search {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.6rem;
+  margin-bottom: 0.6rem;
+}
+
+.say-entity-uri__search .say-entity-mention__uri-label {
+  flex: 1;
+  min-width: 0;
+}
+
+.say-entity-uri__search-button {
+  padding: 0.4rem 0.8rem;
+  border: 0.1rem solid var(--au-blue-500);
+  border-radius: 0.2rem;
+  background-color: var(--au-white);
+  color: var(--au-blue-700);
+  font-size: 1.3rem;
+  cursor: pointer;
+}
+
+.say-entity-uri__search-button:hover,
+.say-entity-uri__search-button:focus-visible {
+  background-color: var(--au-blue-500);
+  color: var(--au-white);
+}
+
+.say-entity-uri__status,
+.say-entity-uri__warning {
+  margin: 0.4rem 0;
+  font-size: 1.3rem;
+}
+
+.say-entity-uri__warning {
+  color: var(--au-orange-700);
+}
+
+.say-entity-uri__candidate {
+  display: flex;
+  align-items: baseline;
+  gap: 0.6rem;
+  padding: 0.2rem 0;
+  font-size: 1.3rem;
+}
+
+.say-entity-uri__candidate-label {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.6rem;
+  cursor: pointer;
+}
+
+.say-entity-uri__candidate code {
+  word-break: break-all;
+}
+
+// Start/end markers for overlapping suggestions and mandataris units.
+.say-entity-marker {
+  position: relative;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
+  cursor: pointer;
+  font-size: 1.1rem;
+  line-height: 1.2;
+  white-space: nowrap;
+  user-select: none;
+}
+
+.say-entity-marker--start {
+  margin-right: 0.2rem;
+  padding: 0.1rem 0.4rem;
+  border: 0.1rem solid var(--say-entity-border);
+  border-radius: 0.3rem;
+  background-color: var(--say-entity-background);
+  color: var(--au-gray-900);
+  font-weight: 500;
+}
+
+.say-entity-marker--end {
+  margin-left: 0.2rem;
+  padding: 0.1rem 0.4rem;
+  border: 0.1rem solid var(--say-entity-border);
+  border-radius: 0.3rem;
+  background-color: var(--say-entity-background);
+  color: var(--au-gray-900);
+  font-weight: 500;
+}
+
+.say-entity-tooltip {
+  position: fixed;
+  z-index: 60;
+  transform: translate(-50%, calc(-100% - 0.6rem));
+  padding: 0.3rem 0.6rem;
+  border-radius: 0.3rem;
+  background-color: var(--au-gray-900);
+  color: var(--au-white);
+  font-size: 1.2rem;
+  line-height: 1.2;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.say-entity-relation-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.say-entity-member-swatch {
+  display: inline-block;
+  flex-shrink: 0;
+  width: 1.2rem;
+  height: 1.2rem;
+  border-bottom: 0.2rem solid var(--say-entity-border);
+  border-radius: 0.2rem;
+  background-color: var(--say-entity-background-soft);
+}
+
+.say-entity-relation-list li {
+  padding: 0.15rem 0;
+}
+
+.say-entity-relation-arrow::before {
+  content: '→';
+  margin: 0 0.2rem;
+}
+
 .au-c-rdfa-publication-holder {
   background-color: $au-gray-100;
   border-left: 0.1rem solid $au-gray-200;

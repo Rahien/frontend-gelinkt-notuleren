@@ -178,6 +178,12 @@ import {
   mandatarisModalPlugin,
 } from '../../editor-plugins/mandataris-plugin';
 import { getMandatarisActionGroups } from '../../editor-plugins/mandataris-plugin/contextual-actions';
+import { entityDiscoveryPlugin } from '../../editor-plugins/entity-discovery-plugin';
+import {
+  entityMentionNode,
+  entityMentionNodeView,
+} from '../../editor-plugins/entity-mention';
+import { getEntityTypeLabel } from 'frontend-gelinkt-notuleren/utils/entity-types';
 
 const removeBlankNodes: ModelMigrationGenerator = (attrs) => {
   if (
@@ -449,6 +455,7 @@ export default class AgendapointEditorService extends Service {
         // so its node view has to be registered here in addition to the schema entry
         // further down.
         mandatarisNode: mandatarisNodeView(controller),
+        entityMention: entityMentionNodeView(controller),
         regulatoryStatementNode: regulatoryStatementNodeView(controller),
         link: linkView(this.config.link)(controller),
         image: imageView(controller),
@@ -502,6 +509,7 @@ export default class AgendapointEditorService extends Service {
         // `schema.node('mandatarisNode', ...)` calls in the sidebar and node view would
         // throw, and documents containing a mandataris reference could not be parsed.
         mandatarisNode,
+        entityMention: entityMentionNode,
         regulatoryStatementNode,
         templateComment,
         text_variable,
@@ -575,6 +583,10 @@ export default class AgendapointEditorService extends Service {
       // and the contextual action all read/write this single piece of state, which is why
       // the plugin is registered here instead of the modal being local to a component.
       mandatarisModalPlugin(),
+      entityDiscoveryPlugin({
+        getEntityTypeLabel: (type, fallback) =>
+          getEntityTypeLabel(type, fallback, this.intl),
+      }),
     ];
 
     // The autofiller plugin messes with the headless editor by appending a transaction just

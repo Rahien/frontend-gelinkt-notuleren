@@ -90,6 +90,7 @@ interface Sig {
     typeOfWrappingDiv?: string;
     busy?: boolean;
     busyText?: string;
+    busyColor?: 'blue';
     shouldEditRdfa?: boolean;
     property?: string;
     contextualActionGroupGetters?: GetContextualActionGroups;
@@ -98,6 +99,7 @@ interface Sig {
     toolbar: [{ controller: SayController }];
     sidebarCollapsible: [{ controller: SayController }];
     sidebar: [{ controller: SayController }];
+    overlay: [{ controller: SayController }];
   };
 }
 
@@ -233,6 +235,12 @@ export default class RdfaEditorContainerComponent extends Component<Sig> {
     return this.args.contextualActionGroupGetters ?? [];
   }
 
+  get scannerClass() {
+    return this.args.busyColor === 'blue'
+      ? 'au-c-scanner au-c-scanner--blue'
+      : 'au-c-scanner';
+  }
+
   <template>
     <AuBodyContainer
       {{!@glint-expect-error glint doesn't know about rdfa (yet)}}
@@ -246,7 +254,7 @@ export default class RdfaEditorContainerComponent extends Component<Sig> {
       resource='#'
     >
       {{#if @busy}}
-        <div class='au-c-scanner'>
+        <div class={{this.scannerClass}}>
           <div class='au-c-scanner__text'>
             <AuLoader>{{if
                 @busyText
@@ -390,6 +398,9 @@ export default class RdfaEditorContainerComponent extends Component<Sig> {
               @notificationToaster={{false}}
             />
             {{#if this.controller}}
+              {{#if (has-block 'overlay')}}
+                {{yield (hash controller=this.controller) to='overlay'}}
+              {{/if}}
               <ContextualActionsContainer
                 @controller={{this.controller}}
                 @getGroups={{this.contextualActionGroupGetters}}

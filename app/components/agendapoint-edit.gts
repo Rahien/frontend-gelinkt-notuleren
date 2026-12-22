@@ -53,6 +53,7 @@ import { fixArticleConnections } from 'frontend-gelinkt-notuleren/utils/fix-arti
 import type StoreService from 'frontend-gelinkt-notuleren/services/gn-store';
 import type DocumentService from 'frontend-gelinkt-notuleren/services/document-service';
 import type AgendapointEditorService from 'frontend-gelinkt-notuleren/services/editor/agendapoint';
+import type CurrentSessionService from 'frontend-gelinkt-notuleren/services/current-session';
 import type EditorDocumentModel from 'frontend-gelinkt-notuleren/models/editor-document';
 import ConceptModel from 'frontend-gelinkt-notuleren/models/concept';
 import BehandelingVanAgendapunt from 'frontend-gelinkt-notuleren/models/behandeling-van-agendapunt';
@@ -70,6 +71,25 @@ import RegulatoryStatementsSidebarInsert from 'frontend-gelinkt-notuleren/compon
 // a mandatee. It is mounted explicitly (instead of through the generic widget registry) so
 // its position in the insert menu is predictable.
 import MandatarisSidebarInsert from 'frontend-gelinkt-notuleren/components/editor-plugins/mandataris/sidebar-insert';
+import DiscoverEntitiesButton from 'frontend-gelinkt-notuleren/components/editor-plugins/entity-discovery/discover-button';
+import EntityDiscoveryOverlay from 'frontend-gelinkt-notuleren/components/editor-plugins/entity-discovery/entity-discovery-overlay';
+import EntitySuggestionModal from 'frontend-gelinkt-notuleren/components/editor-plugins/entity-discovery/entity-suggestion-modal';
+import {
+  acceptEntityEverywhere,
+  acceptEntityUnit,
+  rejectEntityUnit,
+  getEntitySuggestions,
+  getSelectedEntityUnit,
+  setSelectedEntityUnit,
+  type AcceptEntityUnitResult,
+  type EntityUnit,
+} from 'frontend-gelinkt-notuleren/editor-plugins/entity-discovery-plugin';
+import {
+  BEHANDELING_SHAPE_URI,
+  BESLUIT_SHAPE_URI,
+  findBesluitUri,
+  type EntityDiscoveryContext,
+} from 'frontend-gelinkt-notuleren/utils/entity-discovery-context';
 import type ZittingModel from 'frontend-gelinkt-notuleren/models/zitting';
 import DocumentInformationModal from 'frontend-gelinkt-notuleren/components/document-information-modal';
 import type { GetContextualActionGroups } from '@lblod/ember-rdfa-editor/plugins/contextual-actions';
@@ -94,6 +114,7 @@ export default class AgendapointsEditController extends Component<AgendapointEdi
   @service declare intl: IntlService;
   @service('editor/agendapoint')
   declare agendapointEditor: AgendapointEditorService;
+  @service declare currentSession: CurrentSessionService;
   @service declare arDesignLoader: ArDesignLoaderService;
 
   @tracked hasDocumentValidationErrors = false;
@@ -109,6 +130,7 @@ export default class AgendapointsEditController extends Component<AgendapointEdi
   @tracked plugins?: ProsePlugin[];
   @tracked contextualActionGroupGetters?: GetContextualActionGroups;
   @tracked editorSetup = false;
+  @tracked discoveringEntities = false;
 
   get config() {
     return this.agendapointEditor.config;
@@ -147,12 +169,20 @@ export default class AgendapointsEditController extends Component<AgendapointEdi
   get isBusy() {
     // copying AP counts as busy, but should not count as 'is saving', both to display the correct
     // busy text and to allow copying to navigate to the new copy
-    return !this.editorSetup || this.copyAgendapunt.isRunning || this.isSaving;
+    return (
+      !this.editorSetup ||
+      this.copyAgendapunt.isRunning ||
+      this.discoveringEntities ||
+      this.isSaving
+    );
   }
 
   get busyText() {
     if (!this.editorSetup) {
       return this.intl.t('rdfa-editor-container.loading');
+    }
+    if (this.discoveringEntities) {
+      return this.intl.t('entity-discovery.searching');
     }
     if (this.isSaving) {
       return this.intl.t('rdfa-editor-container.saving');
@@ -161,6 +191,120 @@ export default class AgendapointsEditController extends Component<AgendapointEdi
       return this.intl.t('rdfa-editor-container.making-copy');
     }
     return '';
+  }
+
+  get busyColor(): 'blue' | undefined {
+    return this.discoveringEntities ? 'blue' : undefined;
+  }
+
+  @action
+  setDiscoveringEntities(running: boolean) {
+    this.discoveringEntities = running;
+  }
+
+  get selectedEntityUnit() {
+    if (!this.controller) {
+      return null;
+    }
+    return getSelectedEntityUnit(this.controller.mainEditorState);
+  }
+
+  get entityDiscoveryTypes() {
+    if (!this.controller) {
+      return [];
+    }
+    return getEntitySuggestions(this.controller.mainEditorState).map(
+      ({ type }) => type,
+    );
+  }
+
+  get entityDiscoveryDecisionUri() {
+    if (!this.controller) {
+      return undefined;
+    }
+    return findBesluitUri(this.controller.mainEditorState);
+  }
+
+  async loadBehandelingContext(): Promise<EntityDiscoveryContext | null> {
+    try {
+      const behandelingen = await this.store.query<BehandelingVanAgendapunt>(
+        'behandeling-van-agendapunt',
+        {
+          'filter[document-container][:id:]': this.documentContainer.id,
+        },
+      );
+      const uri = behandelingen[0]?.uri;
+      return uri ? { uri, shape: BEHANDELING_SHAPE_URI } : null;
+    } catch (error) {
+      console.error('Could not load behandeling context', error);
+      return null;
+    }
+  }
+
+  @action
+  async getEntityDiscoveryContext(): Promise<EntityDiscoveryContext[]> {
+    const context: EntityDiscoveryContext[] = [];
+    const behandelingContext = await this.loadBehandelingContext();
+    if (behandelingContext) {
+      context.push(behandelingContext);
+    }
+    const besluitUri = this.entityDiscoveryDecisionUri;
+    if (besluitUri) {
+      context.push({ uri: besluitUri, shape: BESLUIT_SHAPE_URI });
+    }
+    return context;
+  }
+
+  entityAcceptanceError(result: AcceptEntityUnitResult): string | null {
+    if (result.ok) {
+      return null;
+    }
+    switch (result.reason) {
+      case 'overlap':
+        return 'entity-discovery.mention-overlap-error';
+      case 'no-decision':
+        return 'entity-discovery.mention-no-decision-error';
+      case 'no-uris':
+        return 'entity-discovery.mention-no-uri-error';
+      default:
+        return 'entity-discovery.mention-insert-error';
+    }
+  }
+
+  runEntityAcceptance(
+    unit: EntityUnit,
+    accept: typeof acceptEntityUnit,
+  ): string | null {
+    if (!this.controller) {
+      return 'entity-discovery.mention-insert-error';
+    }
+    return this.entityAcceptanceError(
+      accept(this.controller, unit, this.entityDiscoveryDecisionUri),
+    );
+  }
+
+  @action
+  acceptEntitySuggestion(unit: EntityUnit): string | null {
+    return this.runEntityAcceptance(unit, acceptEntityUnit);
+  }
+
+  @action
+  acceptEntitySuggestionEverywhere(unit: EntityUnit): string | null {
+    return this.runEntityAcceptance(unit, acceptEntityEverywhere);
+  }
+
+  @action
+  rejectEntitySuggestion(unit: EntityUnit) {
+    if (this.controller) {
+      rejectEntityUnit(this.controller, unit);
+    }
+  }
+
+  @action
+  closeEntitySuggestionModal() {
+    if (this.controller) {
+      setSelectedEntityUnit(this.controller, null);
+    }
   }
 
   isNotAllowedToTrash = trackedFunction(this, async () => {
@@ -527,6 +671,19 @@ export default class AgendapointsEditController extends Component<AgendapointEdi
       </Modal.Footer>
     </AuModal>
 
+    {{#if this.selectedEntityUnit}}
+      <EntitySuggestionModal
+        @unit={{this.selectedEntityUnit}}
+        @types={{this.entityDiscoveryTypes}}
+        @decisionUri={{this.entityDiscoveryDecisionUri}}
+        @administrativeUnitUri={{this.currentSession.group?.uri}}
+        @onAccept={{this.acceptEntitySuggestion}}
+        @onAcceptEverywhere={{this.acceptEntitySuggestionEverywhere}}
+        @onReject={{this.rejectEntitySuggestion}}
+        @onClose={{this.closeEntitySuggestionModal}}
+      />
+    {{/if}}
+
     <div
       class='au-c-body-container au-c-body-container--scroll'
       id='panel-1'
@@ -542,12 +699,25 @@ export default class AgendapointsEditController extends Component<AgendapointEdi
           @editorDocument={{this.editorDocument}}
           @busy={{this.isBusy}}
           @busyText={{this.busyText}}
+          @busyColor={{this.busyColor}}
           @schema={{this.schema}}
           @nodeViews={{this.nodeViews}}
           @plugins={{this.plugins}}
           @shouldEditRdfa={{false}}
           @contextualActionGroupGetters={{this.contextualActionGroupGetters}}
         >
+          <:toolbar as |container|>
+            <div class='au-u-margin-right-small'>
+              <DiscoverEntitiesButton
+                @controller={{container.controller}}
+                @onDiscoveringChange={{this.setDiscoveringEntities}}
+                @getContext={{this.getEntityDiscoveryContext}}
+              />
+            </div>
+          </:toolbar>
+          <:overlay as |container|>
+            <EntityDiscoveryOverlay @controller={{container.controller}} />
+          </:overlay>
           <:sidebarCollapsible as |container|>
             <InsertArticleComponent
               @controller={{container.controller}}

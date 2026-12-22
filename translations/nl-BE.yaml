@@ -1016,3 +1016,39 @@ document-information-modal:
   decision-topic: Besluitonderwerp
   save: Opslaan
   cancel: Annuleren
+
+entity-discovery:
+  discover: Entiteiten ontdekken
+  searching: Entiteiten zoeken
+  suggested-entity: Gesuggereerde entiteit
+  entity-type: Entiteitstype
+  relations: Relaties
+  close: Sluiten
+  accept: accepteren
+  accept-everywhere: overal accepteren
+  reject: weigeren
+  mention-actions: Vermeldingsacties
+  mention-modal-title: Entiteitvermelding
+  search-text: Zoektekst
+  search-text-placeholder: Voer tekst in om te zoeken
+  search: Zoeken
+  entity-uri: URI
+  uri-searching: Officiële URI zoeken…
+  uri-multiple-matches: Meerdere entiteiten gevonden. Kies de juiste entiteit.
+  uri-placeholder: Voer de officiële URI in
+  uri-checking: URI controleren…
+  uri-verified: URI gevonden
+  uri-invalid-syntax: Voer een geldige absolute URI in.
+  uri-not-found: Deze URI werd niet gevonden in de centrale vindplaats.
+  uri-lookup-failed: De centrale vindplaats kon niet worden geraadpleegd.
+  uri-type-warning: 'Let op: dit is een ander entiteitstype dan verwacht:'
+  remove: Verwijderen
+  save: Opslaan
+  mention-overlap-error: Deze vermelding overlapt gedeeltelijk met een bestaande vermelding. Vermeldingen kunnen alleen volledig binnen elkaar vallen.
+  mention-no-decision-error: Er is geen besluit gevonden om de vermelding aan te koppelen.
+  mention-no-uri-error: Deze entiteit heeft geen URI om te vermelden.
+  mention-insert-error: De vermelding kon niet worden toegevoegd.
+  types:
+    person: Persoon
+    mandataris: Mandataris
+    organisation: Organisatie
