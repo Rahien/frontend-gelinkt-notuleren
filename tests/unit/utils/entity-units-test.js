@@ -2,8 +2,6 @@ import { module, test } from 'qunit';
 
 import {
   buildEntityUnits,
-  findUnitsAtOffset,
-  getUnitSpans,
   MANDATARIS_TYPE,
   MANDAAT_HOLDS,
   MANDAAT_PERSON,
@@ -100,11 +98,14 @@ module('Unit | Utils | entity-units', function () {
         ['N1', 'persoon'],
       ],
     );
-    const spans = getUnitSpans(units[0]);
-    const mandaatSpan = spans.find(({ role }) => role === 'mandaat');
-    const persoonSpan = spans.find(({ role }) => role === 'persoon');
-    assert.ok(mandaatSpan.end <= persoonSpan.start);
-    assert.equal(spans.find(({ role }) => role === 'root').end, 21);
+    const mandaatMember = units[0].members.find(
+      ({ role }) => role === 'mandaat',
+    );
+    const persoonMember = units[0].members.find(
+      ({ role }) => role === 'persoon',
+    );
+    assert.ok(mandaatMember.suggestion.end <= persoonMember.suggestion.start);
+    assert.equal(units[0].root.end, 21);
   });
 
   test('only mandataris groups suggestions; other relations stay separate', function (assert) {
@@ -187,53 +188,5 @@ module('Unit | Utils | entity-units', function () {
     assert.equal(units[0].root, mandataris);
     assert.equal(units[0].members.length, 0);
     assert.equal(units[0].relations.length, 1);
-  });
-
-  test('findUnitsAtOffset returns overlapping units innermost first', function (assert) {
-    const outer = suggestion(
-      'N1',
-      PUBLIC_SERVICE_TYPE,
-      0,
-      25,
-      'Een publieke dienst',
-    );
-    const inner = suggestion('N2', CONTACT_POINT_TYPE, 4, 15, 'publieke');
-    const units = buildEntityUnits([outer, inner]);
-
-    const matches = findUnitsAtOffset(units, 6);
-
-    assert.deepEqual(
-      matches.map(({ root }) => root.id),
-      ['N2', 'N1'],
-    );
-    assert.deepEqual(
-      findUnitsAtOffset(units, 24).map(({ root }) => root.id),
-      ['N1'],
-    );
-    assert.deepEqual(findUnitsAtOffset(units, 30), []);
-  });
-
-  test('findUnitsAtOffset finds a unit through a member span outside its root', function (assert) {
-    const mandataris = suggestion(
-      'N1',
-      MANDATARIS_TYPE,
-      0,
-      19,
-      'Schepen Robin Gouwy',
-      [
-        {
-          predicate: MANDAAT_PERSON,
-          object: { entityId: 'N2' },
-        },
-      ],
-    );
-    const persoon = suggestion('N2', PERSON_TYPE, 40, 50, 'Robin Gouwy');
-    const units = buildEntityUnits([mandataris, persoon]);
-
-    assert.equal(units.length, 1);
-    assert.deepEqual(
-      findUnitsAtOffset(units, 45).map(({ root }) => root.id),
-      ['N1'],
-    );
   });
 });

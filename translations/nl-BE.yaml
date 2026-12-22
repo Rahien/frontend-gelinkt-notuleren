@@ -1022,10 +1022,7 @@ entity-discovery:
   searching: Entiteiten zoeken
   suggested-entity: Gesuggereerde entiteit
   entity-type: Entiteitstype
-  entity-text: Gevonden tekst
-  members: Leden
   relations: Relaties
-  overlapping-suggestions: Overlappende suggesties
   close: Sluiten
   accept: accepteren
   accept-everywhere: overal accepteren

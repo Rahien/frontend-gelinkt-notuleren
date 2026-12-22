@@ -17,6 +17,7 @@ import {
 } from 'frontend-gelinkt-notuleren/utils/entity-types';
 import {
   buildEntityUnits,
+  normaliseEntityText,
   type EntitySuggestion,
   type EntityUnit,
   type EntityUnitMember,
@@ -42,26 +43,13 @@ export interface EntityDiscoveryLabels {
 }
 
 export interface EntityTooltip {
-  unit: EntityUnit;
   suggestion: EntitySuggestion;
-  x: number;
-  y: number;
-}
-
-export interface EntityClickStack {
-  units: EntityUnit[];
   x: number;
   y: number;
 }
 
 interface EntityTooltipState {
   targetId: string;
-  x: number;
-  y: number;
-}
-
-interface EntityClickStackState {
-  unitIds: string[];
   x: number;
   y: number;
 }
@@ -74,8 +62,6 @@ interface EntityDiscoveryState {
   selectedTargetId: string | null;
   hoveredTargetId: string | null;
   tooltip: EntityTooltipState | null;
-  stack: EntityClickStackState | null;
-  turtle: string;
 }
 
 interface EntityDiscoveryMeta {
@@ -84,14 +70,11 @@ interface EntityDiscoveryMeta {
   selectedTargetId?: string | null;
   hoveredTargetId?: string | null;
   tooltip?: EntityTooltipState | null;
-  stack?: EntityClickStackState | null;
-  turtle?: string;
 }
 
 interface DecorationOptions {
   hoveredTargetId: string | null;
   selectedTargetId: string | null;
-  dimOthers: boolean;
 }
 
 interface DocSpan {
@@ -383,22 +366,6 @@ function suggestionKey(suggestion: EntitySuggestion): string {
   return `${suggestion.type}:${suggestion.start}:${suggestion.end}:${suggestion.entityText}`;
 }
 
-/**
- * Accepts an entity unit by wrapping each resolved occurrence in an editable
- * entity mention node.
- *
- * A unit can contain nested spans (for example a mandataris containing its
- * persoon). Nested mentions are allowed because their RDFa subjects are
- * explicit. Crossing spans cannot be represented by wrapper nodes, so the
- * whole acceptance is rejected before the transaction is dispatched.
- *
- * Duplicate occurrences are intentional: each occurrence owns its own node and
- * triple. Only an identical node around the exact same range is skipped.
- */
-function normaliseEntityText(value: string): string {
-  return value.trim().toLowerCase().replace(/\s+/g, ' ');
-}
-
 function suggestionMatchesEntity(
   suggestion: EntitySuggestion,
   current: EntitySuggestion,
@@ -449,6 +416,22 @@ function unitWithOfficialUris(
   };
 }
 
+function unitSuggestions(unit: EntityUnit): EntitySuggestion[] {
+  return [unit.root, ...unit.members.map(({ suggestion }) => suggestion)];
+}
+
+/**
+ * Accepts entity units by wrapping each resolved occurrence in an editable
+ * entity mention node.
+ *
+ * A unit can contain nested spans (for example a mandataris containing its
+ * persoon). Nested mentions are allowed because their RDFa subjects are
+ * explicit. Crossing spans cannot be represented by wrapper nodes, so the
+ * whole acceptance is rejected before the transaction is dispatched.
+ *
+ * Duplicate occurrences are intentional: each occurrence owns its own node and
+ * triple. Only an identical node around the exact same range is skipped.
+ */
 function acceptEntityUnits(
   controller: SayController,
   units: EntityUnit[],
@@ -459,12 +442,10 @@ function acceptEntityUnits(
   }
 
   const entities = units.flatMap((unit) =>
-    [unit.root, ...unit.members.map(({ suggestion }) => suggestion)].map(
-      (suggestion) => ({
-        suggestion,
-        uri: suggestion.officialUri?.trim() ?? '',
-      }),
-    ),
+    unitSuggestions(unit).map((suggestion) => ({
+      suggestion,
+      uri: suggestion.officialUri?.trim() ?? '',
+    })),
   );
 
   if (!entities.length || entities.some(({ uri }) => !uri)) {
@@ -600,19 +581,13 @@ function acceptEntityUnits(
     controller.mainEditorState,
   );
   const acceptedSuggestionKeys = new Set(
-    units
-      .flatMap((unit) => [
-        unit.root,
-        ...unit.members.map(({ suggestion }) => suggestion),
-      ])
-      .map(suggestionKey),
+    units.flatMap(unitSuggestions).map(suggestionKey),
   );
   const remainingSuggestions = (pluginState?.suggestions ?? []).filter(
     (suggestion) => !acceptedSuggestionKeys.has(suggestionKey(suggestion)),
   );
   tr.setMeta(entityDiscoveryPluginKey, {
     suggestions: remainingSuggestions,
-    turtle: pluginState?.turtle ?? '',
   } satisfies EntityDiscoveryMeta);
 
   controller.mainEditorView.dispatch(tr);
@@ -642,10 +617,7 @@ export function acceptEntityEverywhere(
       return;
     }
     units.push(candidate);
-    for (const suggestion of [
-      candidate.root,
-      ...candidate.members.map(({ suggestion }) => suggestion),
-    ]) {
+    for (const suggestion of unitSuggestions(candidate)) {
       coveredSuggestionKeys.add(suggestionKey(suggestion));
     }
   };
@@ -694,14 +666,12 @@ export function rejectEntityUnit(
     return;
   }
   const rejectedSuggestionKeys = new Set(
-    [unit.root, ...unit.members.map(({ suggestion }) => suggestion)].map(
-      suggestionKey,
-    ),
+    unitSuggestions(unit).map(suggestionKey),
   );
   const remainingSuggestions = pluginState.suggestions.filter(
     (suggestion) => !rejectedSuggestionKeys.has(suggestionKey(suggestion)),
   );
-  setEntitySuggestions(controller, remainingSuggestions, pluginState.turtle);
+  setEntitySuggestions(controller, remainingSuggestions);
 }
 
 function createDecorations(
@@ -713,11 +683,7 @@ function createDecorations(
   const { text, positions } = extractPlainText(doc);
   const types = [
     ...new Set(
-      units.flatMap((unit) =>
-        [unit.root, ...unit.members.map((member) => member.suggestion)].map(
-          ({ type }) => type,
-        ),
-      ),
+      units.flatMap((unit) => unitSuggestions(unit).map(({ type }) => type)),
     ),
   ].sort();
 
@@ -804,10 +770,6 @@ function createDecorations(
     const isActive =
       targetId === options.hoveredTargetId ||
       targetId === options.selectedTargetId;
-    const isDimmed =
-      options.dimOthers &&
-      options.hoveredTargetId != null &&
-      targetId !== options.hoveredTargetId;
     const classes = ['say-entity-suggestion'];
     if (span.member) {
       classes.push('say-entity-member', `say-entity-member--${span.role}`);
@@ -816,12 +778,6 @@ function createDecorations(
       classes.push('say-entity-suggestion--active');
       if (span.member) {
         classes.push('say-entity-member--active');
-      }
-    }
-    if (isDimmed) {
-      classes.push('say-entity-suggestion--dimmed');
-      if (span.member) {
-        classes.push('say-entity-member--dimmed');
       }
     }
     const attributes: Record<string, string> = {
@@ -990,7 +946,6 @@ function applyDecorations(
     decorations: createDecorations(doc, state.units, labels, {
       hoveredTargetId: state.hoveredTargetId,
       selectedTargetId: state.selectedTargetId,
-      dimOthers: state.stack != null && state.hoveredTargetId != null,
     }),
   };
 }
@@ -1008,7 +963,6 @@ function selectTargetKey(view: EditorView, targetId: string) {
     view.state.tr.setMeta(entityDiscoveryPluginKey, {
       selectedUnit: targetToUnit(target),
       selectedTargetId: targetId,
-      stack: null,
       hoveredTargetId: null,
       tooltip: null,
     } satisfies EntityDiscoveryMeta),
@@ -1080,8 +1034,6 @@ export function entityDiscoveryPlugin(
           selectedTargetId: null,
           hoveredTargetId: null,
           tooltip: null,
-          stack: null,
-          turtle: '',
         };
       },
       apply(
@@ -1107,8 +1059,6 @@ export function entityDiscoveryPlugin(
               selectedTargetId: null,
               hoveredTargetId: null,
               tooltip: null,
-              stack: null,
-              turtle: meta.turtle ?? '',
             },
             labels,
           );
@@ -1121,8 +1071,6 @@ export function entityDiscoveryPlugin(
             selectedTargetId: value.selectedTargetId,
             hoveredTargetId: value.hoveredTargetId,
             tooltip: value.tooltip,
-            stack: value.stack,
-            turtle: value.turtle,
           };
           let changed = false;
           if ('selectedUnit' in meta || 'selectedTargetId' in meta) {
@@ -1137,7 +1085,6 @@ export function entityDiscoveryPlugin(
                 : null;
             }
             if (next.selectedUnit || next.selectedTargetId) {
-              next.stack = null;
               next.hoveredTargetId = null;
               next.tooltip = null;
             }
@@ -1149,14 +1096,6 @@ export function entityDiscoveryPlugin(
           }
           if ('tooltip' in meta) {
             next.tooltip = meta.tooltip ?? null;
-            changed = true;
-          }
-          if ('stack' in meta) {
-            next.stack = meta.stack ?? null;
-            changed = true;
-          }
-          if ('turtle' in meta) {
-            next.turtle = meta.turtle ?? '';
             changed = true;
           }
           if (changed) {
@@ -1188,7 +1127,6 @@ export function entityDiscoveryPlugin(
                 selectedTargetId: null,
                 hoveredTargetId: null,
                 tooltip: null,
-                stack: null,
               },
               labels,
             );
@@ -1202,8 +1140,6 @@ export function entityDiscoveryPlugin(
             selectedTargetId: null,
             hoveredTargetId: null,
             tooltip: null,
-            stack: null,
-            turtle: '',
           };
         }
         return value;
@@ -1237,16 +1173,11 @@ export function entityDiscoveryPlugin(
 }
 
 const NO_SUGGESTIONS: EntitySuggestion[] = [];
-const NO_UNITS: EntityUnit[] = [];
 
 export function getEntitySuggestions(state: EditorState): EntitySuggestion[] {
   return (
     entityDiscoveryPluginKey.getState(state)?.suggestions ?? NO_SUGGESTIONS
   );
-}
-
-export function getEntityUnits(state: EditorState): EntityUnit[] {
-  return entityDiscoveryPluginKey.getState(state)?.units ?? NO_UNITS;
 }
 
 export function getSelectedEntityUnit(state: EditorState): EntityUnit | null {
@@ -1266,43 +1197,20 @@ export function getEntityTooltip(state: EditorState): EntityTooltip | null {
     return null;
   }
   return {
-    unit: target.unit,
     suggestion: target.suggestion,
     x: pluginState.tooltip.x,
     y: pluginState.tooltip.y,
   };
 }
 
-export function getEntityClickStack(
-  state: EditorState,
-): EntityClickStack | null {
-  const pluginState = entityDiscoveryPluginKey.getState(state);
-  if (!pluginState?.stack) {
-    return null;
-  }
-  const units = pluginState.stack.unitIds
-    .map((id) => pluginState.units.find((unit) => unit.id === id))
-    .filter((unit): unit is EntityUnit => unit != null);
-  if (!units.length) {
-    return null;
-  }
-  return { units, x: pluginState.stack.x, y: pluginState.stack.y };
-}
-
-export function getEntityDiscoveryTurtle(state: EditorState): string {
-  return entityDiscoveryPluginKey.getState(state)?.turtle ?? '';
-}
-
 export function setEntitySuggestions(
   controller: SayController,
   suggestions: EntitySuggestion[],
-  turtle = '',
 ) {
   controller.withTransaction(
     (tr) =>
       tr.setMeta(entityDiscoveryPluginKey, {
         suggestions,
-        turtle,
       } satisfies EntityDiscoveryMeta),
     { view: controller.mainEditorView },
   );
@@ -1317,34 +1225,6 @@ export function setSelectedEntityUnit(
       tr.setMeta(entityDiscoveryPluginKey, {
         selectedUnit: unit,
         selectedTargetId: unit ? rootTargetId(unit) : null,
-      } satisfies EntityDiscoveryMeta),
-    { view: controller.mainEditorView },
-  );
-}
-
-export function setHoveredEntityUnit(
-  controller: SayController,
-  unitId: string | null,
-) {
-  const units = getEntityUnits(controller.mainEditorState);
-  const unit = unitId ? units.find(({ id }) => id === unitId) : null;
-  controller.withTransaction(
-    (tr) =>
-      tr.setMeta(entityDiscoveryPluginKey, {
-        hoveredTargetId: unit ? rootTargetId(unit) : null,
-        tooltip: null,
-      } satisfies EntityDiscoveryMeta),
-    { view: controller.mainEditorView },
-  );
-}
-
-export function closeEntityClickStack(controller: SayController) {
-  controller.withTransaction(
-    (tr) =>
-      tr.setMeta(entityDiscoveryPluginKey, {
-        stack: null,
-        hoveredTargetId: null,
-        tooltip: null,
       } satisfies EntityDiscoveryMeta),
     { view: controller.mainEditorView },
   );

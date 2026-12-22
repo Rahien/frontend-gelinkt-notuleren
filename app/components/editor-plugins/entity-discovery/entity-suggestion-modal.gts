@@ -20,6 +20,7 @@ import type {
 import {
   getEntityTypeColor,
   getEntityTypeLabel,
+  localName,
   type EntityTypeColor,
 } from 'frontend-gelinkt-notuleren/utils/entity-types';
 import {
@@ -36,7 +37,6 @@ type Sig = {
   Args: {
     unit: EntityUnit;
     types?: string[];
-    turtle?: string;
     decisionUri?: string;
     administrativeUnitUri?: string;
     onAccept: (unit: EntityUnit) => string | null;
@@ -95,15 +95,6 @@ function manualResolution(): EntityResolution {
     actualTypes: [],
     typeWarning: false,
   };
-}
-
-function localName(uri: string): string {
-  return (
-    uri
-      .replace(/[#/]+$/, '')
-      .split(/[#/]/)
-      .pop() || uri
-  );
 }
 
 function memberKey(index: number): string {

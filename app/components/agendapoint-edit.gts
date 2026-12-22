@@ -78,7 +78,6 @@ import {
   acceptEntityEverywhere,
   acceptEntityUnit,
   rejectEntityUnit,
-  getEntityDiscoveryTurtle,
   getEntitySuggestions,
   getSelectedEntityUnit,
   setSelectedEntityUnit,
@@ -217,13 +216,6 @@ export default class AgendapointsEditController extends Component<AgendapointEdi
     return getEntitySuggestions(this.controller.mainEditorState).map(
       ({ type }) => type,
     );
-  }
-
-  get entityDiscoveryTurtle() {
-    if (!this.controller) {
-      return '';
-    }
-    return getEntityDiscoveryTurtle(this.controller.mainEditorState);
   }
 
   get entityDiscoveryDecisionUri() {
@@ -681,7 +673,6 @@ export default class AgendapointsEditController extends Component<AgendapointEdi
       <EntitySuggestionModal
         @unit={{this.selectedEntityUnit}}
         @types={{this.entityDiscoveryTypes}}
-        @turtle={{this.entityDiscoveryTurtle}}
         @decisionUri={{this.entityDiscoveryDecisionUri}}
         @administrativeUnitUri={{this.currentSession.group?.uri}}
         @onAccept={{this.acceptEntitySuggestion}}

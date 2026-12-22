@@ -3,7 +3,10 @@ import {
   sparqlEscapeString,
   sparqlEscapeUri,
 } from 'frontend-gelinkt-notuleren/utils/sparql';
-import { MANDATARIS_TYPE } from 'frontend-gelinkt-notuleren/utils/entity-units';
+import {
+  MANDATARIS_TYPE,
+  normaliseEntityText,
+} from 'frontend-gelinkt-notuleren/utils/entity-units';
 
 export { MANDATARIS_TYPE };
 
@@ -94,10 +97,6 @@ export interface LookupBinding {
 interface ScoredCandidate {
   candidate: EntityUriCandidate;
   exact: boolean;
-}
-
-export function normaliseEntityText(value: string): string {
-  return value.trim().toLowerCase().replace(/\s+/g, ' ');
 }
 
 function virtuosoContainsLiteral(value: string): string {
@@ -289,7 +288,6 @@ function scoreEntityUriCandidates(
   type: string,
   entityText: string,
 ): ScoredCandidate[] {
-  const expectedType = type;
   const target = normaliseEntityText(entityText);
   const grouped = new Map<
     string,
@@ -351,7 +349,7 @@ function scoreEntityUriCandidates(
       givenName,
       familyName,
       types,
-      typeMatchesExpected: matchesExpectedType(types, expectedType),
+      typeMatchesExpected: matchesExpectedType(types, type),
     };
     scored.push({ candidate, exact });
   }
@@ -383,6 +381,23 @@ async function queryLookup(
 ): Promise<LookupBinding[]> {
   const result = await executeQuery<LookupBinding>({ query, endpoint });
   return result.results.bindings;
+}
+
+function cachedPromise<T>(
+  cache: Map<string, Promise<T>>,
+  key: string,
+  create: () => Promise<T>,
+): Promise<T> {
+  const cached = cache.get(key);
+  if (cached) {
+    return cached;
+  }
+  const promise = create().catch((error: unknown) => {
+    cache.delete(key);
+    throw error;
+  });
+  cache.set(key, promise);
+  return promise;
 }
 
 async function performLookup(
@@ -457,20 +472,9 @@ export function lookupMandatarisUri(
     return Promise.resolve({ status: 'not-found' });
   }
   const key = `${endpoint}\u0000mandataris\u0000${mandaatUri}\u0000${persoonUri}`;
-  const cached = lookupCache.get(key);
-  if (cached) {
-    return cached;
-  }
-  const promise = performMandatarisLookup(
-    mandaatUri,
-    persoonUri,
-    endpoint,
-  ).catch((error: unknown) => {
-    lookupCache.delete(key);
-    throw error;
-  });
-  lookupCache.set(key, promise);
-  return promise;
+  return cachedPromise(lookupCache, key, () =>
+    performMandatarisLookup(mandaatUri, persoonUri, endpoint),
+  );
 }
 
 export function lookupEntityUri(
@@ -493,21 +497,14 @@ export function lookupEntityUri(
     return Promise.resolve({ status: 'not-found' });
   }
   const key = `${endpoint}\u0000${input.type}\u0000${input.administrativeUnitUri ?? ''}\u0000${normaliseEntityText(input.entityText)}`;
-  const cached = lookupCache.get(key);
-  if (cached) {
-    return cached;
-  }
-  const promise = performLookup(
-    input.type,
-    input.entityText,
-    input.administrativeUnitUri,
-    endpoint,
-  ).catch((error: unknown) => {
-    lookupCache.delete(key);
-    throw error;
-  });
-  lookupCache.set(key, promise);
-  return promise;
+  return cachedPromise(lookupCache, key, () =>
+    performLookup(
+      input.type,
+      input.entityText,
+      input.administrativeUnitUri,
+      endpoint,
+    ),
+  );
 }
 
 export function isValidEntityUri(uri: string): boolean {
@@ -530,30 +527,23 @@ export async function verifyEntityUri(
   expectedType: string,
   endpoint = CENTRALE_VINDPLAATS_SPARQL_ENDPOINT,
 ): Promise<EntityUriVerification> {
-  const key = `${endpoint}\u0000${uri.trim()}`;
-  let promise = verificationCache.get(key);
-  if (!promise) {
-    const query = buildEntityUriVerificationQuery(uri.trim());
-    promise = executeQuery<{ type?: { value: string } }>({
+  const trimmedUri = uri.trim();
+  const key = `${endpoint}\u0000${trimmedUri}`;
+  const query = buildEntityUriVerificationQuery(trimmedUri);
+  const types = await cachedPromise(verificationCache, key, () =>
+    executeQuery<{ type?: { value: string } }>({
       query,
       endpoint,
-    })
-      .then((result) =>
-        [
-          ...new Set(
-            result.results.bindings
-              .map((binding) => binding.type?.value)
-              .filter((type): type is string => Boolean(type)),
-          ),
-        ].sort(),
-      )
-      .catch((error: unknown) => {
-        verificationCache.delete(key);
-        throw error;
-      });
-    verificationCache.set(key, promise);
-  }
-  const types = await promise;
+    }).then((result) =>
+      [
+        ...new Set(
+          result.results.bindings
+            .map((binding) => binding.type?.value)
+            .filter((type): type is string => Boolean(type)),
+        ),
+      ].sort(),
+    ),
+  );
   return {
     exists: types.length > 0,
     types,

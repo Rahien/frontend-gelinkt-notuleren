@@ -50,22 +50,11 @@
     opacity var(--au-transition);
 }
 
-.say-entity-suggestion--unit {
-  border-bottom: 0;
-  padding-bottom: 0;
-}
-
 .say-entity-suggestion--active {
   z-index: 1;
   background-color: var(--say-entity-background-hover);
   border-bottom-color: var(--say-entity-border-hover);
   box-shadow: 0 0 0 0.2rem var(--say-entity-border-hover);
-}
-
-.say-entity-suggestion--dimmed {
-  background-color: transparent;
-  border-bottom-color: transparent;
-  box-shadow: none;
 }
 
 // Member cues inside a mandataris unit (mandaat / persoon).
@@ -88,10 +77,6 @@
 
 .say-entity-member--active {
   border-bottom-color: var(--say-entity-border-hover);
-}
-
-.say-entity-member--dimmed {
-  border-bottom-color: transparent;
 }
 
 // Accepted entity mentions. Unlike the transient suggestions above, these wrap
@@ -286,108 +271,10 @@
   pointer-events: none;
 }
 
-.say-entity-stack-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 55;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  cursor: default;
-}
-
-.say-entity-stack {
-  position: fixed;
-  z-index: 56;
-  min-width: 18rem;
-  max-width: 32rem;
-  padding: 0.4rem;
-  border: 0.1rem solid $au-gray-300;
-  border-radius: $au-radius;
-  background-color: $au-white;
-  box-shadow:
-    0 0.1rem 0.3rem rgba($au-gray-900, 0.1),
-    0 0.4rem 2rem rgba($au-gray-900, 0.08);
-  color: $au-gray-800;
-  font-size: 1.3rem;
-}
-
-.say-entity-stack__title {
-  margin: 0;
-  padding: 0.3rem 0.5rem 0.5rem;
-  color: $au-gray-800;
-  font-size: 1.2rem;
-  font-weight: 600;
-}
-
-.say-entity-stack__list {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.say-entity-stack__item {
-  display: flex;
-  align-items: center;
-  gap: 0.6rem;
-  width: 100%;
-  padding: 0.4rem 0.5rem;
-  border: 0;
-  border-radius: 0.2rem;
-  background: transparent;
-  color: inherit;
-  cursor: pointer;
-  font-size: 1.3rem;
-  text-align: left;
-
-  &:hover {
-    background-color: $au-gray-100;
-  }
-}
-
-.say-entity-stack__swatch {
-  flex-shrink: 0;
-  width: 1.2rem;
-  height: 1.2rem;
-  border: 0.2rem solid var(--say-entity-border);
-  border-radius: 0.2rem;
-  background-color: var(--say-entity-background);
-}
-
-.say-entity-stack__label {
-  flex-shrink: 0;
-  font-weight: 500;
-  white-space: nowrap;
-}
-
-.say-entity-stack__text {
-  flex: 1;
-  overflow: hidden;
-  color: $au-gray-800;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  opacity: 0.75;
-}
-
-.say-entity-stack__count {
-  flex-shrink: 0;
-  color: $au-gray-800;
-  font-size: 1.1rem;
-  opacity: 0.75;
-}
-
-.say-entity-member-list,
 .say-entity-relation-list {
   margin: 0;
   padding: 0;
   list-style: none;
-}
-
-.say-entity-member-list__item {
-  display: flex;
-  align-items: center;
-  gap: 0.6rem;
-  padding: 0.15rem 0;
 }
 
 .say-entity-member-swatch {
@@ -398,14 +285,6 @@
   border-bottom: 0.2rem solid var(--say-entity-border);
   border-radius: 0.2rem;
   background-color: var(--say-entity-background-soft);
-}
-
-.say-entity-member-swatch--mandaat {
-  border-bottom-style: dotted;
-}
-
-.say-entity-member-swatch--persoon {
-  border-bottom-style: solid;
 }
 
 .say-entity-relation-list li {

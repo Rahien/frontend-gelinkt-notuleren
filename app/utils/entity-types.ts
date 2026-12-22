@@ -16,7 +16,7 @@ export interface EntityTypeColor {
   borderHover: string;
 }
 
-function localName(type: string): string {
+export function localName(type: string): string {
   return (
     type
       .replace(/[#/]+$/, '')

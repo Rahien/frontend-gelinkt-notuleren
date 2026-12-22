@@ -124,14 +124,12 @@ export default class DiscoverEntitiesButton extends Component<Sig> {
         throw new Error('Unexpected entity extraction response');
       }
       const suggestions = extraction.entities.filter(isSuggestion);
-      const turtle =
-        typeof extraction.turtle === 'string' ? extraction.turtle : '';
       if (this.controller.mainEditorState.doc !== doc) {
         // The document changed while the request was in flight, so the
         // returned character offsets no longer apply.
         return;
       }
-      setEntitySuggestions(this.controller, suggestions, turtle);
+      setEntitySuggestions(this.controller, suggestions);
     } catch (error) {
       this.errorMessage =
         error instanceof Error ? error.message : 'Entity extraction failed';

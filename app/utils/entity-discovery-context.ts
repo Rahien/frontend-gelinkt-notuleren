@@ -12,9 +12,6 @@ export const BESLUIT_SHAPE_URI =
 export interface EntityDiscoveryContext {
   uri: string;
   shape?: string;
-  shapeTurtle?: string;
-  label?: string;
-  type?: string;
 }
 
 export function findBesluitUri(state: EditorState): string | undefined {

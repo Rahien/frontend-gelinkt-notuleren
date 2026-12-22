@@ -40,12 +40,8 @@ export interface EntityUnit {
   relations: EntityRelation[];
 }
 
-export interface EntityUnitSpan {
-  start: number;
-  end: number;
-  suggestion: EntitySuggestion;
-  role: 'root' | EntityUnitMemberRole;
-  member?: EntityUnitMember;
+export function normaliseEntityText(value: string): string {
+  return value.trim().toLowerCase().replace(/\s+/g, ' ');
 }
 
 export const MANDATARIS_TYPE =
@@ -133,44 +129,4 @@ export function buildEntityUnits(
     });
   });
   return units;
-}
-
-export function getUnitSpans(unit: EntityUnit): EntityUnitSpan[] {
-  return [
-    {
-      start: unit.root.start,
-      end: unit.root.end,
-      suggestion: unit.root,
-      role: 'root',
-    },
-    ...unit.members.map((member) => ({
-      start: member.suggestion.start,
-      end: member.suggestion.end,
-      suggestion: member.suggestion,
-      role: member.role,
-      member,
-    })),
-  ];
-}
-
-/**
- * Find the units covering a text offset, innermost first. A unit matches when
- * its root span or one of its member spans covers the offset.
- */
-export function findUnitsAtOffset(
-  units: EntityUnit[],
-  offset: number,
-): EntityUnit[] {
-  const matches: { unit: EntityUnit; length: number }[] = [];
-  for (const unit of units) {
-    const spans = getUnitSpans(unit).filter(
-      (span) => offset >= span.start && offset < span.end,
-    );
-    if (!spans.length) {
-      continue;
-    }
-    const length = Math.min(...spans.map((span) => span.end - span.start));
-    matches.push({ unit, length });
-  }
-  return matches.sort((a, b) => a.length - b.length).map(({ unit }) => unit);
 }
