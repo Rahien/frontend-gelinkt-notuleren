@@ -91,6 +91,7 @@ export interface LookupBinding {
   label?: { value: string };
   givenName?: { value: string };
   familyName?: { value: string };
+  fullName?: { value: string };
   actualType?: { value: string };
 }
 
@@ -186,7 +187,7 @@ SELECT DISTINCT ?uri ?familyName ?actualType WHERE {
     }`);
 
   return `${SPARQL_PREFIXES}
-SELECT DISTINCT ?uri ?givenName ?familyName ?actualType WHERE {
+SELECT DISTINCT ?uri ?givenName ?familyName ?fullName ?actualType WHERE {
   VALUES ?actualType {
     foaf:Person
     person:Persoon
@@ -286,6 +287,7 @@ interface GroupedBindingEntry {
   labels: Set<string>;
   givenNames: Set<string>;
   familyNames: Set<string>;
+  fullNames: Set<string>;
   types: Set<string>;
 }
 
@@ -304,6 +306,7 @@ function groupBindingsByUri(
         labels: new Set(),
         givenNames: new Set(),
         familyNames: new Set(),
+        fullNames: new Set(),
         types: new Set(),
       };
       grouped.set(uri, entry);
@@ -316,6 +319,9 @@ function groupBindingsByUri(
     }
     if (binding.familyName?.value) {
       entry.familyNames.add(binding.familyName.value);
+    }
+    if (binding.fullName?.value) {
+      entry.fullNames.add(binding.fullName.value);
     }
     if (binding.actualType?.value) {
       entry.types.add(binding.actualType.value);
@@ -336,8 +342,10 @@ function scoreCandidate(
 ): ScoredCandidate {
   const givenName = firstSorted(entry.givenNames);
   const familyName = firstSorted(entry.familyNames);
+  const fullName = firstSorted(entry.fullNames);
   const fallbackLabel = [givenName, familyName].filter(Boolean).join(' ');
-  const label = firstSorted(entry.labels) || fallbackLabel || undefined;
+  const label =
+    firstSorted(entry.labels) || fullName || fallbackLabel || undefined;
   const exactLabel = label ? normaliseEntityText(label) === target : false;
   const exactPersonName =
     isPersonType(type) &&

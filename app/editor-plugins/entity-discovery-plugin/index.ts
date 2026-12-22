@@ -26,6 +26,7 @@ import {
 import {
   createEntityMentionAttrs,
   getEntityMentionDecisionUri,
+  getEntityMentionEntityType,
   getEntityMentionEntityUri,
 } from 'frontend-gelinkt-notuleren/editor-plugins/entity-mention';
 
@@ -315,15 +316,19 @@ function getEntityMentionRanges(
   return ranges;
 }
 
-function intervalKey(textFrom: number, textTo: number): string {
-  return `${textFrom}\u0000${textTo}`;
+interface AcceptedMention {
+  uri: string;
+  type?: string;
+  entityText: string;
+  textFrom: number;
+  textTo: number;
 }
 
 function isSuggestionAlreadyAccepted(
   suggestion: EntitySuggestion,
   textLength: number,
   positions: (number | null)[],
-  acceptedIntervals: Set<string>,
+  acceptedMentions: AcceptedMention[],
 ): boolean {
   const span = resolveSuggestionSpan(suggestion, textLength, positions);
   if (!span) {
@@ -333,7 +338,27 @@ function isSuggestionAlreadyAccepted(
   if (!interval) {
     return false;
   }
-  return acceptedIntervals.has(intervalKey(interval.textFrom, interval.textTo));
+  const officialUri = suggestion.officialUri?.trim();
+  return acceptedMentions.some((mention) => {
+    if (
+      mention.textFrom !== interval.textFrom ||
+      mention.textTo !== interval.textTo
+    ) {
+      return false;
+    }
+    if (officialUri) {
+      return mention.uri === officialUri;
+    }
+    // NER suggestions carry a proposed URI, not the resolved official URI
+    // stored on accepted mentions, so fall back to type and mention text.
+    // Mentions accepted before rdf:type was stored have no type to compare.
+    const typeMatches = !mention.type || mention.type === suggestion.type;
+    return (
+      typeMatches &&
+      normaliseEntityText(mention.entityText) ===
+        normaliseEntityText(suggestion.entityText)
+    );
+  });
 }
 
 function filterAcceptedSuggestions(
@@ -344,12 +369,20 @@ function filterAcceptedSuggestions(
     return suggestions;
   }
   const { text, positions } = extractPlainText(doc);
-  const acceptedIntervals = new Set(
-    getEntityMentionRanges(doc, positions).map((mention) =>
-      intervalKey(mention.textFrom, mention.textTo),
-    ),
-  );
-  if (!acceptedIntervals.size) {
+  const acceptedMentions: AcceptedMention[] = [];
+  for (const mention of getEntityMentionRanges(doc, positions)) {
+    const uri = getEntityMentionEntityUri(mention.node)?.trim();
+    if (uri) {
+      acceptedMentions.push({
+        uri,
+        type: getEntityMentionEntityType(mention.node),
+        entityText: mention.node.textContent,
+        textFrom: mention.textFrom,
+        textTo: mention.textTo,
+      });
+    }
+  }
+  if (!acceptedMentions.length) {
     return suggestions;
   }
   return suggestions.filter(
@@ -358,7 +391,7 @@ function filterAcceptedSuggestions(
         suggestion,
         text.length,
         positions,
-        acceptedIntervals,
+        acceptedMentions,
       ),
   );
 }

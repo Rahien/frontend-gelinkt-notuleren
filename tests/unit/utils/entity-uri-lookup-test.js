@@ -86,6 +86,11 @@ module('Unit | Utils | entity-uri-lookup', function (hooks) {
         '<http://data.vlaanderen.be/ns/persoon#gebruikteVoornaam>',
       ),
     );
+    assert.ok(
+      query.includes(
+        'SELECT DISTINCT ?uri ?givenName ?familyName ?fullName ?actualType WHERE {',
+      ),
+    );
     assert.ok(query.includes('?uri foaf:name ?fullName .'));
     assert.ok(query.includes('?fullName bif:contains """\'robin gouwy\'""" .'));
     assert.notOk(query.includes('LCASE(STR('));
@@ -232,6 +237,33 @@ module('Unit | Utils | entity-uri-lookup', function (hooks) {
     assert.equal(candidates[0].uri, 'https://example.org/person/1');
     assert.equal(candidates[0].label, 'Gouwy');
     assert.true(candidates[0].typeMatchesExpected);
+  });
+
+  test('a person matched only by full name is found exactly', async function (assert) {
+    const fetchStub = stubFetch([
+      {
+        results: {
+          bindings: [
+            binding('https://example.org/person/1', {
+              fullName: 'Robin Gouwy',
+              actualType: PERSON_TYPE,
+            }),
+          ],
+        },
+      },
+    ]);
+    try {
+      const result = await lookupEntityUri(
+        { type: PERSON_TYPE, entityText: 'Robin Gouwy' },
+        'https://example.org/sparql',
+      );
+
+      assert.equal(result.status, 'found');
+      assert.equal(result.candidate.uri, 'https://example.org/person/1');
+      assert.equal(result.candidate.label, 'Robin Gouwy');
+    } finally {
+      fetchStub.restore();
+    }
   });
 
   test('a single exact match is found and prefilled', async function (assert) {
