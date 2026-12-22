@@ -126,33 +126,32 @@ export default class EntitySuggestionModal extends Component<Sig> {
     super.willDestroy();
   }
 
+  buildEntry(
+    key: string,
+    suggestion: EntitySuggestion,
+    types: string[],
+  ): Omit<EntityEntry, 'resolution' | 'searchText'> {
+    return {
+      key,
+      suggestion,
+      typeLabel: getEntityTypeLabel(
+        suggestion.type,
+        suggestion.typeLabel,
+        this.intl,
+      ),
+      entityText: suggestion.entityText,
+      color: getEntityTypeColor(suggestion.type, types),
+    };
+  }
+
   get entities(): Omit<EntityEntry, 'resolution' | 'searchText'>[] {
-    const root = this.args.unit.root;
     const types = this.types;
-    const entries: Omit<EntityEntry, 'resolution' | 'searchText'>[] = [
-      {
-        key: ROOT_KEY,
-        suggestion: root,
-        typeLabel: getEntityTypeLabel(root.type, root.typeLabel, this.intl),
-        entityText: root.entityText,
-        color: getEntityTypeColor(root.type, types),
-      },
+    return [
+      this.buildEntry(ROOT_KEY, this.args.unit.root, types),
+      ...this.args.unit.members.map((member, index) =>
+        this.buildEntry(memberKey(index), member.suggestion, types),
+      ),
     ];
-    this.args.unit.members.forEach((member, index) => {
-      const suggestion = member.suggestion;
-      entries.push({
-        key: memberKey(index),
-        suggestion,
-        typeLabel: getEntityTypeLabel(
-          suggestion.type,
-          suggestion.typeLabel,
-          this.intl,
-        ),
-        entityText: suggestion.entityText,
-        color: getEntityTypeColor(suggestion.type, types),
-      });
-    });
-    return entries;
   }
 
   get entityEntries(): EntityEntry[] {
@@ -225,6 +224,7 @@ export default class EntitySuggestionModal extends Component<Sig> {
 
   setResolution(key: string, resolution: EntityResolution) {
     this.resolutions = { ...this.resolutions, [key]: resolution };
+    this.updateDependentLookup(key);
   }
 
   mandatarisDependencies(): {
@@ -323,9 +323,11 @@ export default class EntitySuggestionModal extends Component<Sig> {
     this.errorMessage = undefined;
     const entries = this.entities;
     const hasMandatarisDependencies = Boolean(this.mandatarisDependencies());
+    const isMandatarisRoot = (entry: (typeof entries)[number]) =>
+      entry.key === ROOT_KEY && entry.suggestion.type === MANDATARIS_TYPE;
     const resolutions: Record<string, EntityResolution> = {};
     for (const entry of entries) {
-      if (entry.key === ROOT_KEY && entry.suggestion.type === MANDATARIS_TYPE) {
+      if (isMandatarisRoot(entry)) {
         resolutions[ROOT_KEY] = hasMandatarisDependencies
           ? loadingResolution()
           : manualResolution();
@@ -337,7 +339,7 @@ export default class EntitySuggestionModal extends Component<Sig> {
     );
     const generation = this.lookupGeneration;
     for (const entry of entries) {
-      if (entry.key === ROOT_KEY && entry.suggestion.type === MANDATARIS_TYPE) {
+      if (isMandatarisRoot(entry)) {
         continue;
       }
       void this.lookupEntity(entry.key, entry.suggestion, generation);
@@ -373,15 +375,41 @@ export default class EntitySuggestionModal extends Component<Sig> {
     }
   }
 
+  nextLookupToken(key: string): number {
+    const token = (this.lookupTokens[key] ?? 0) + 1;
+    this.lookupTokens[key] = token;
+    return token;
+  }
+
+  isCurrentLookup(key: string, generation: number, token: number): boolean {
+    return (
+      generation === this.lookupGeneration && token === this.lookupTokens[key]
+    );
+  }
+
+  handleLookupError(
+    key: string,
+    generation: number,
+    token: number,
+    error: unknown,
+  ) {
+    if (!this.isCurrentLookup(key, generation, token)) {
+      return;
+    }
+    console.error(error);
+    this.setResolution(key, {
+      ...manualResolution(),
+      error: 'lookup',
+    });
+  }
+
   async lookupEntity(
     key: string,
     suggestion: EntitySuggestion,
     generation: number,
     entityText = suggestion.entityText,
   ) {
-    const token = (this.lookupTokens[key] = (this.lookupTokens[key] ?? 0) + 1);
-    const isCurrent = () =>
-      generation === this.lookupGeneration && token === this.lookupTokens[key];
+    const token = this.nextLookupToken(key);
     try {
       const result = await lookupEntityUri({
         type: suggestion.type,
@@ -389,21 +417,12 @@ export default class EntitySuggestionModal extends Component<Sig> {
         administrativeUnitUri:
           this.args.administrativeUnitUri || this.currentSession.group?.uri,
       });
-      if (!isCurrent()) {
+      if (!this.isCurrentLookup(key, generation, token)) {
         return;
       }
       this.applyLookupResult(key, result);
-      this.updateDependentLookup(key);
     } catch (error) {
-      if (!isCurrent()) {
-        return;
-      }
-      console.error(error);
-      this.setResolution(key, {
-        ...manualResolution(),
-        error: 'lookup',
-      });
-      this.updateDependentLookup(key);
+      this.handleLookupError(key, generation, token, error);
     }
   }
 
@@ -413,24 +432,15 @@ export default class EntitySuggestionModal extends Component<Sig> {
     generation: number,
   ) {
     const key = ROOT_KEY;
-    const token = (this.lookupTokens[key] = (this.lookupTokens[key] ?? 0) + 1);
-    const isCurrent = () =>
-      generation === this.lookupGeneration && token === this.lookupTokens[key];
+    const token = this.nextLookupToken(key);
     try {
       const result = await lookupMandatarisUri({ mandaatUri, persoonUri });
-      if (!isCurrent()) {
+      if (!this.isCurrentLookup(key, generation, token)) {
         return;
       }
       this.applyLookupResult(key, result);
     } catch (error) {
-      if (!isCurrent()) {
-        return;
-      }
-      console.error(error);
-      this.setResolution(key, {
-        ...manualResolution(),
-        error: 'lookup',
-      });
+      this.handleLookupError(key, generation, token, error);
     }
   }
 
@@ -450,7 +460,6 @@ export default class EntitySuggestionModal extends Component<Sig> {
       return;
     }
     this.setResolution(key, loadingResolution());
-    this.updateDependentLookup(key);
     void this.lookupEntity(key, suggestion, this.lookupGeneration, entityText);
   }
 
@@ -477,7 +486,6 @@ export default class EntitySuggestionModal extends Component<Sig> {
       actualTypes: [],
       typeWarning: false,
     });
-    this.updateDependentLookup(key);
   }
 
   @action
@@ -492,7 +500,13 @@ export default class EntitySuggestionModal extends Component<Sig> {
       actualTypes: candidate.types,
       typeWarning: !candidate.typeMatchesExpected,
     });
-    this.updateDependentLookup(key);
+  }
+
+  isCurrentManualUri(
+    resolution: EntityResolution | undefined,
+    uri: string,
+  ): resolution is EntityResolution {
+    return resolution?.status === 'manual' && resolution.uri.trim() === uri;
   }
 
   @action
@@ -512,7 +526,6 @@ export default class EntitySuggestionModal extends Component<Sig> {
         actualTypes: [],
         typeWarning: false,
       });
-      this.updateDependentLookup(key);
       return false;
     }
     if (!isValidEntityUri(uri)) {
@@ -524,7 +537,6 @@ export default class EntitySuggestionModal extends Component<Sig> {
         actualTypes: [],
         typeWarning: false,
       });
-      this.updateDependentLookup(key);
       return false;
     }
     if (resolution.verification === 'valid' && resolution.uri.trim() === uri) {
@@ -536,15 +548,18 @@ export default class EntitySuggestionModal extends Component<Sig> {
       verification: 'checking',
       error: undefined,
     });
-    this.updateDependentLookup(key);
+    return this.checkManualUri(key, uri, entry.suggestion.type);
+  }
+
+  async checkManualUri(
+    key: string,
+    uri: string,
+    expectedType: string,
+  ): Promise<boolean> {
     try {
-      const verification = await verifyEntityUri(uri, entry.suggestion.type);
+      const verification = await verifyEntityUri(uri, expectedType);
       const current = this.resolutions[key];
-      if (
-        !current ||
-        current.status !== 'manual' ||
-        current.uri.trim() !== uri
-      ) {
+      if (!this.isCurrentManualUri(current, uri)) {
         return false;
       }
       if (!verification.exists) {
@@ -556,7 +571,6 @@ export default class EntitySuggestionModal extends Component<Sig> {
           actualTypes: verification.types,
           typeWarning: false,
         });
-        this.updateDependentLookup(key);
         return false;
       }
       this.setResolution(key, {
@@ -567,23 +581,17 @@ export default class EntitySuggestionModal extends Component<Sig> {
         actualTypes: verification.types,
         typeWarning: !verification.typeMatchesExpected,
       });
-      this.updateDependentLookup(key);
       return true;
     } catch (error) {
       console.error(error);
       const current = this.resolutions[key];
-      if (
-        current &&
-        current.status === 'manual' &&
-        current.uri.trim() === uri
-      ) {
+      if (this.isCurrentManualUri(current, uri)) {
         this.setResolution(key, {
           ...current,
           uri,
           verification: 'error',
           error: 'lookup',
         });
-        this.updateDependentLookup(key);
       }
       return false;
     }
@@ -624,6 +632,20 @@ export default class EntitySuggestionModal extends Component<Sig> {
     };
   }
 
+  async verifyManualEntries(): Promise<boolean> {
+    let allValid = true;
+    for (const entry of this.entities) {
+      const resolution = this.resolutions[entry.key];
+      if (resolution?.status === 'manual') {
+        const valid = await this.verifyManualUri(entry.key);
+        if (!valid) {
+          allValid = false;
+        }
+      }
+    }
+    return allValid;
+  }
+
   async acceptWith(
     accepting: 'accept' | 'accept-everywhere',
     accept: (unit: EntityUnit) => string | null,
@@ -634,17 +656,7 @@ export default class EntitySuggestionModal extends Component<Sig> {
     }
     this.accepting = accepting;
     try {
-      let allValid = true;
-      for (const entry of this.entities) {
-        const resolution = this.resolutions[entry.key];
-        if (resolution?.status === 'manual') {
-          const valid = await this.verifyManualUri(entry.key);
-          if (!valid) {
-            allValid = false;
-          }
-        }
-      }
-      if (!allValid) {
+      if (!(await this.verifyManualEntries())) {
         return;
       }
       if (

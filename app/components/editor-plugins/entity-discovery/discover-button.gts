@@ -81,6 +81,42 @@ function isSuggestion(value: unknown): value is EntitySuggestion {
   );
 }
 
+function isExtractionResponse(
+  value: unknown,
+): value is { entities: unknown[] } {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    Array.isArray((value as Record<string, unknown>).entities)
+  );
+}
+
+async function requestEntitySuggestions(
+  text: string,
+  context: EntityDiscoveryContext[] | undefined,
+): Promise<EntitySuggestion[]> {
+  const requestBody: Record<string, unknown> = {
+    text,
+    target: 'entities',
+  };
+  if (context?.length) {
+    requestBody.context = context;
+  }
+  const response = await fetch('/shape-ner-service/extract', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(requestBody),
+  });
+  if (!response.ok) {
+    throw new Error(`Entity extraction failed (${response.status})`);
+  }
+  const data: unknown = await response.json();
+  if (!isExtractionResponse(data)) {
+    throw new Error('Unexpected entity extraction response');
+  }
+  return data.entities.filter(isSuggestion);
+}
+
 export default class DiscoverEntitiesButton extends Component<Sig> {
   @tracked errorMessage?: string;
 
@@ -100,30 +136,7 @@ export default class DiscoverEntitiesButton extends Component<Sig> {
       }
 
       const context = await this.args.getContext?.();
-      const requestBody: Record<string, unknown> = {
-        text,
-        target: 'entities',
-      };
-      if (context && context.length) {
-        requestBody.context = context;
-      }
-      const response = await fetch('/shape-ner-service/extract', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(requestBody),
-      });
-      if (!response.ok) {
-        throw new Error(`Entity extraction failed (${response.status})`);
-      }
-      const data: unknown = await response.json();
-      if (typeof data !== 'object' || data === null) {
-        throw new Error('Unexpected entity extraction response');
-      }
-      const extraction = data as Record<string, unknown>;
-      if (!Array.isArray(extraction.entities)) {
-        throw new Error('Unexpected entity extraction response');
-      }
-      const suggestions = extraction.entities.filter(isSuggestion);
+      const suggestions = await requestEntitySuggestions(text, context);
       if (this.controller.mainEditorState.doc !== doc) {
         // The document changed while the request was in flight, so the
         // returned character offsets no longer apply.

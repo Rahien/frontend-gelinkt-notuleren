@@ -17,8 +17,11 @@ export interface EntityDiscoveryContext {
 export function findBesluitUri(state: EditorState): string | undefined {
   let uri: string | undefined;
   state.doc.descendants((node) => {
-    if (uri || node.type !== state.schema.nodes.block_rdfa) {
-      return !uri;
+    if (uri) {
+      return false;
+    }
+    if (node.type !== state.schema.nodes.block_rdfa) {
+      return true;
     }
     if (
       !hasOutgoingNamedNodeTriple(node.attrs, RDF('type'), BESLUIT('Besluit'))

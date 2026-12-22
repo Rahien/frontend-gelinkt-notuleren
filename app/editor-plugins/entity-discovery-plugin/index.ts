@@ -93,7 +93,6 @@ interface ResolvedUnit {
   unit: EntityUnit;
   rootSpan: DocSpan;
   members: ResolvedMember[];
-  allSpans: DocSpan[];
   label: string;
   color: EntityTypeColor;
 }
@@ -273,6 +272,11 @@ interface AcceptableEntitySpan {
   textTo: number;
 }
 
+interface UnitEntity {
+  suggestion: EntitySuggestion;
+  uri: string;
+}
+
 function getTextInterval(
   positions: (number | null)[],
   from: number,
@@ -315,6 +319,23 @@ function intervalKey(textFrom: number, textTo: number): string {
   return `${textFrom}\u0000${textTo}`;
 }
 
+function isSuggestionAlreadyAccepted(
+  suggestion: EntitySuggestion,
+  textLength: number,
+  positions: (number | null)[],
+  acceptedIntervals: Set<string>,
+): boolean {
+  const span = resolveSuggestionSpan(suggestion, textLength, positions);
+  if (!span) {
+    return false;
+  }
+  const interval = getTextInterval(positions, span.from, span.to);
+  if (!interval) {
+    return false;
+  }
+  return acceptedIntervals.has(intervalKey(interval.textFrom, interval.textTo));
+}
+
 function filterAcceptedSuggestions(
   doc: PNode,
   suggestions: EntitySuggestion[],
@@ -323,26 +344,23 @@ function filterAcceptedSuggestions(
     return suggestions;
   }
   const { text, positions } = extractPlainText(doc);
-  const acceptedIntervals = new Set<string>();
-  for (const mention of getEntityMentionRanges(doc, positions)) {
-    acceptedIntervals.add(intervalKey(mention.textFrom, mention.textTo));
-  }
+  const acceptedIntervals = new Set(
+    getEntityMentionRanges(doc, positions).map((mention) =>
+      intervalKey(mention.textFrom, mention.textTo),
+    ),
+  );
   if (!acceptedIntervals.size) {
     return suggestions;
   }
-  return suggestions.filter((suggestion) => {
-    const span = resolveSuggestionSpan(suggestion, text.length, positions);
-    if (!span) {
-      return true;
-    }
-    const interval = getTextInterval(positions, span.from, span.to);
-    if (!interval) {
-      return true;
-    }
-    return !acceptedIntervals.has(
-      intervalKey(interval.textFrom, interval.textTo),
-    );
-  });
+  return suggestions.filter(
+    (suggestion) =>
+      !isSuggestionAlreadyAccepted(
+        suggestion,
+        text.length,
+        positions,
+        acceptedIntervals,
+      ),
+  );
 }
 
 function rangesCross(
@@ -432,33 +450,24 @@ function unitSuggestions(unit: EntityUnit): EntitySuggestion[] {
  * Duplicate occurrences are intentional: each occurrence owns its own node and
  * triple. Only an identical node around the exact same range is skipped.
  */
-function acceptEntityUnits(
-  controller: SayController,
-  units: EntityUnit[],
-  decisionUri: string | undefined,
-): AcceptEntityUnitResult {
-  if (!decisionUri) {
-    return { ok: false, reason: 'no-decision' };
-  }
-
-  const entities = units.flatMap((unit) =>
+function collectUnitEntities(units: EntityUnit[]): UnitEntity[] {
+  return units.flatMap((unit) =>
     unitSuggestions(unit).map((suggestion) => ({
       suggestion,
       uri: suggestion.officialUri?.trim() ?? '',
     })),
   );
+}
 
-  if (!entities.length || entities.some(({ uri }) => !uri)) {
-    return { ok: false, reason: 'no-uris' };
-  }
-
-  const doc = controller.mainEditorState.doc;
-  const { text, positions } = extractPlainText(doc);
+function collectAcceptableSpans(
+  entities: UnitEntity[],
+  textLength: number,
+  positions: (number | null)[],
+): AcceptableEntitySpan[] {
   const seen = new Set<string>();
   const spans: AcceptableEntitySpan[] = [];
-
   for (const { suggestion, uri } of entities) {
-    const span = resolveSuggestionSpan(suggestion, text.length, positions);
+    const span = resolveSuggestionSpan(suggestion, textLength, positions);
     if (!span) {
       continue;
     }
@@ -473,23 +482,32 @@ function acceptEntityUnits(
     seen.add(key);
     spans.push({ suggestion, uri, ...interval });
   }
+  return spans;
+}
 
-  if (!spans.length) {
-    return { ok: false, reason: 'no-uris' };
-  }
+function isAlreadyWrapped(
+  existing: EntityMentionRange,
+  span: AcceptableEntitySpan,
+  decisionUri: string,
+): boolean {
+  return (
+    getEntityMentionEntityUri(existing.node) === span.uri &&
+    getEntityMentionDecisionUri(existing.node) === decisionUri &&
+    existing.textFrom === span.textFrom &&
+    existing.textTo === span.textTo
+  );
+}
 
-  const existingMentions = getEntityMentionRanges(doc, positions);
+function selectSpansToWrap(
+  spans: AcceptableEntitySpan[],
+  existingMentions: EntityMentionRange[],
+  decisionUri: string,
+): AcceptableEntitySpan[] | null {
   const spansToWrap: AcceptableEntitySpan[] = [];
-
   for (const span of spans) {
     let alreadyWrapped = false;
     for (const existing of existingMentions) {
-      if (
-        getEntityMentionEntityUri(existing.node) === span.uri &&
-        getEntityMentionDecisionUri(existing.node) === decisionUri &&
-        existing.textFrom === span.textFrom &&
-        existing.textTo === span.textTo
-      ) {
+      if (isAlreadyWrapped(existing, span, decisionUri)) {
         alreadyWrapped = true;
         break;
       }
@@ -501,20 +519,30 @@ function acceptEntityUnits(
           existing.textTo,
         )
       ) {
-        return { ok: false, reason: 'overlap' };
+        return null;
       }
     }
     if (!alreadyWrapped) {
       spansToWrap.push(span);
     }
   }
+  return spansToWrap;
+}
 
-  for (const first of spansToWrap) {
-    for (const second of spansToWrap) {
-      if (first === second) {
-        continue;
-      }
+function hasCrossingSpans(spans: AcceptableEntitySpan[]): boolean {
+  for (let firstIndex = 0; firstIndex < spans.length; firstIndex++) {
+    const first = spans[firstIndex];
+    if (!first) {
+      continue;
+    }
+    for (
+      let secondIndex = firstIndex + 1;
+      secondIndex < spans.length;
+      secondIndex++
+    ) {
+      const second = spans[secondIndex];
       if (
+        second &&
         rangesCross(
           first.textFrom,
           first.textTo,
@@ -522,59 +550,142 @@ function acceptEntityUnits(
           second.textTo,
         )
       ) {
-        return { ok: false, reason: 'overlap' };
+        return true;
       }
     }
   }
+  return false;
+}
 
-  spansToWrap.sort((a, b) => b.textTo - b.textFrom - (a.textTo - a.textFrom));
+function expandToContainedMentions(
+  doc: PNode,
+  positions: (number | null)[],
+  span: AcceptableEntitySpan,
+  resolved: DocSpan,
+): DocSpan {
+  let from = resolved.from;
+  let to = resolved.to;
+  for (const existing of getEntityMentionRanges(doc, positions)) {
+    const containsExisting =
+      span.textFrom <= existing.textFrom && span.textTo >= existing.textTo;
+    const sameRange =
+      span.textFrom === existing.textFrom && span.textTo === existing.textTo;
+    if (containsExisting && !sameRange) {
+      from = Math.min(from, existing.from);
+      to = Math.max(to, existing.to);
+    }
+  }
+  return { from, to };
+}
+
+function wrapSpanInMention(
+  tr: Transaction,
+  entityMentionType: PNode['type'],
+  span: AcceptableEntitySpan,
+  decisionUri: string,
+): AcceptEntityUnitResult | null {
+  const current = extractPlainText(tr.doc);
+  const resolved = resolveSuggestionSpan(
+    span.suggestion,
+    current.text.length,
+    current.positions,
+  );
+  if (!resolved) {
+    return null;
+  }
+  const { from, to } = expandToContainedMentions(
+    tr.doc,
+    current.positions,
+    span,
+    resolved,
+  );
+  const $from = tr.doc.resolve(from);
+  const $to = tr.doc.resolve(to);
+  if (!$from.sameParent($to)) {
+    return { ok: false, reason: 'cannot-wrap' };
+  }
+  const content = tr.doc.slice(from, to).content;
+  if (!content.size) {
+    return null;
+  }
+  const node = entityMentionType.create(
+    createEntityMentionAttrs({
+      entityUri: span.uri,
+      entityType: span.suggestion.type,
+      decisionUri,
+    }),
+    content,
+  );
+  tr.replaceWith(from, to, node);
+  return null;
+}
+
+function wrapSpansInMentions(
+  tr: Transaction,
+  entityMentionType: PNode['type'],
+  spans: AcceptableEntitySpan[],
+  decisionUri: string,
+): AcceptEntityUnitResult {
+  for (const span of spans) {
+    const failure = wrapSpanInMention(tr, entityMentionType, span, decisionUri);
+    if (failure) {
+      return failure;
+    }
+  }
+  return { ok: true };
+}
+
+function removeSuggestionsByKey(
+  suggestions: EntitySuggestion[],
+  keys: Set<string>,
+): EntitySuggestion[] {
+  return suggestions.filter(
+    (suggestion) => !keys.has(suggestionKey(suggestion)),
+  );
+}
+
+function acceptEntityUnits(
+  controller: SayController,
+  units: EntityUnit[],
+  decisionUri: string | undefined,
+): AcceptEntityUnitResult {
+  if (!decisionUri) {
+    return { ok: false, reason: 'no-decision' };
+  }
+
+  const entities = collectUnitEntities(units);
+  if (!entities.length || entities.some(({ uri }) => !uri)) {
+    return { ok: false, reason: 'no-uris' };
+  }
+
+  const doc = controller.mainEditorState.doc;
+  const { text, positions } = extractPlainText(doc);
+  const spans = collectAcceptableSpans(entities, text.length, positions);
+  if (!spans.length) {
+    return { ok: false, reason: 'no-uris' };
+  }
+
+  const existingMentions = getEntityMentionRanges(doc, positions);
+  const spansToWrap = selectSpansToWrap(spans, existingMentions, decisionUri);
+  if (!spansToWrap || hasCrossingSpans(spansToWrap)) {
+    return { ok: false, reason: 'overlap' };
+  }
+
   const entityMentionType = controller.schema.nodes.entityMention;
   if (!entityMentionType) {
     return { ok: false, reason: 'cannot-wrap' };
   }
-  const tr = controller.mainEditorState.tr;
 
-  for (const span of spansToWrap) {
-    const current = extractPlainText(tr.doc);
-    const resolved = resolveSuggestionSpan(
-      span.suggestion,
-      current.text.length,
-      current.positions,
-    );
-    if (!resolved) {
-      continue;
-    }
-    let from = resolved.from;
-    let to = resolved.to;
-    const currentMentions = getEntityMentionRanges(tr.doc, current.positions);
-    for (const existing of currentMentions) {
-      const containsExisting =
-        span.textFrom <= existing.textFrom && span.textTo >= existing.textTo;
-      const sameRange =
-        span.textFrom === existing.textFrom && span.textTo === existing.textTo;
-      if (containsExisting && !sameRange) {
-        from = Math.min(from, existing.from);
-        to = Math.max(to, existing.to);
-      }
-    }
-    const $from = tr.doc.resolve(from);
-    const $to = tr.doc.resolve(to);
-    if (!$from.sameParent($to)) {
-      return { ok: false, reason: 'cannot-wrap' };
-    }
-    const content = tr.doc.slice(from, to).content;
-    if (!content.size) {
-      continue;
-    }
-    const node = entityMentionType.create(
-      createEntityMentionAttrs({
-        entityUri: span.uri,
-        entityType: span.suggestion.type,
-        decisionUri,
-      }),
-      content,
-    );
-    tr.replaceWith(from, to, node);
+  spansToWrap.sort((a, b) => b.textTo - b.textFrom - (a.textTo - a.textFrom));
+  const tr = controller.mainEditorState.tr;
+  const result = wrapSpansInMentions(
+    tr,
+    entityMentionType,
+    spansToWrap,
+    decisionUri,
+  );
+  if (!result.ok) {
+    return result;
   }
 
   const pluginState = entityDiscoveryPluginKey.getState(
@@ -583,11 +694,11 @@ function acceptEntityUnits(
   const acceptedSuggestionKeys = new Set(
     units.flatMap(unitSuggestions).map(suggestionKey),
   );
-  const remainingSuggestions = (pluginState?.suggestions ?? []).filter(
-    (suggestion) => !acceptedSuggestionKeys.has(suggestionKey(suggestion)),
-  );
   tr.setMeta(entityDiscoveryPluginKey, {
-    suggestions: remainingSuggestions,
+    suggestions: removeSuggestionsByKey(
+      pluginState?.suggestions ?? [],
+      acceptedSuggestionKeys,
+    ),
   } satisfies EntityDiscoveryMeta);
 
   controller.mainEditorView.dispatch(tr);
@@ -668,28 +779,30 @@ export function rejectEntityUnit(
   const rejectedSuggestionKeys = new Set(
     unitSuggestions(unit).map(suggestionKey),
   );
-  const remainingSuggestions = pluginState.suggestions.filter(
-    (suggestion) => !rejectedSuggestionKeys.has(suggestionKey(suggestion)),
+  setEntitySuggestions(
+    controller,
+    removeSuggestionsByKey(pluginState.suggestions, rejectedSuggestionKeys),
   );
-  setEntitySuggestions(controller, remainingSuggestions);
 }
 
-function createDecorations(
-  doc: PNode,
-  units: EntityUnit[],
-  labels: EntityDiscoveryLabels,
-  options: DecorationOptions,
-): DecorationSet {
-  const { text, positions } = extractPlainText(doc);
-  const types = [
+function collectEntityTypes(units: EntityUnit[]): string[] {
+  return [
     ...new Set(
       units.flatMap((unit) => unitSuggestions(unit).map(({ type }) => type)),
     ),
   ].sort();
+}
 
+function resolveUnits(
+  units: EntityUnit[],
+  textLength: number,
+  positions: (number | null)[],
+  labels: EntityDiscoveryLabels,
+  types: string[],
+): ResolvedUnit[] {
   const resolvedUnits: ResolvedUnit[] = [];
   for (const unit of units) {
-    const rootSpan = resolveSuggestionSpan(unit.root, text.length, positions);
+    const rootSpan = resolveSuggestionSpan(unit.root, textLength, positions);
     if (!rootSpan) {
       continue;
     }
@@ -697,7 +810,7 @@ function createDecorations(
     for (const member of unit.members) {
       const span = resolveSuggestionSpan(
         member.suggestion,
-        text.length,
+        textLength,
         positions,
       );
       if (!span) {
@@ -714,12 +827,14 @@ function createDecorations(
       unit,
       rootSpan,
       members,
-      allSpans: [rootSpan, ...members.map(({ span }) => span)],
       label: suggestionTypeLabel(unit.root, labels),
       color: getEntityTypeColor(unit.root.type, types),
     });
   }
+  return resolvedUnits;
+}
 
+function buildMarkerSpans(resolvedUnits: ResolvedUnit[]): MarkerSpan[] {
   const markerSpans: MarkerSpan[] = [];
   for (const resolved of resolvedUnits) {
     markerSpans.push({
@@ -744,7 +859,10 @@ function createDecorations(
       });
     }
   }
+  return markerSpans;
+}
 
+function buildMarkerEvents(markerSpans: MarkerSpan[]): MarkerEvent[] {
   const markerEvents: MarkerEvent[] = markerSpans
     .flatMap((span) => [
       { span, kind: 'start' as const, pos: span.from, side: 0 },
@@ -761,55 +879,88 @@ function createDecorations(
     event.side = -100000 + rank;
     rank++;
   }
+  return markerEvents;
+}
 
-  const decorations: Decoration[] = [];
-  for (const segment of buildHighlightSegments(markerSpans)) {
-    const { span } = segment;
-    const { unit } = span;
-    const targetId = markerSpanTargetId(span);
-    const isActive =
-      targetId === options.hoveredTargetId ||
-      targetId === options.selectedTargetId;
-    const classes = ['say-entity-suggestion'];
-    if (span.member) {
-      classes.push('say-entity-member', `say-entity-member--${span.role}`);
-    }
-    if (isActive) {
-      classes.push('say-entity-suggestion--active');
-      if (span.member) {
-        classes.push('say-entity-member--active');
-      }
-    }
-    const attributes: Record<string, string> = {
-      nodeName: 'span',
-      class: classes.join(' '),
-      [UNIT_ATTRIBUTE]: unit.id,
-      [TARGET_ATTRIBUTE]: targetId,
-      'data-entity-type': span.type,
-      style: colorStyle(span.color),
-    };
-    if (span.member) {
-      attributes[MEMBER_ATTRIBUTE] = span.role;
-    } else {
-      attributes['data-entity-type-label'] = span.label;
-    }
-    decorations.push(Decoration.inline(segment.from, segment.to, attributes));
+function createHighlightDecoration(
+  segment: HighlightSegment,
+  options: DecorationOptions,
+): Decoration {
+  const { span } = segment;
+  const targetId = markerSpanTargetId(span);
+  const isActive =
+    targetId === options.hoveredTargetId ||
+    targetId === options.selectedTargetId;
+  const classes = ['say-entity-suggestion'];
+  if (span.member) {
+    classes.push('say-entity-member', `say-entity-member--${span.role}`);
   }
-
-  for (const event of markerEvents) {
-    decorations.push(
-      Decoration.widget(
-        event.pos,
-        (view) => createMarkerElement(view, event.span, event.kind),
-        {
-          side: event.side,
-          key: markerKey(event.span, event.kind),
-          stopEvent: markerStopEvent,
-        },
-      ),
-    );
+  if (isActive) {
+    classes.push('say-entity-suggestion--active');
+    if (span.member) {
+      classes.push('say-entity-member--active');
+    }
   }
+  const attributes: Record<string, string> = {
+    nodeName: 'span',
+    class: classes.join(' '),
+    [UNIT_ATTRIBUTE]: span.unit.id,
+    [TARGET_ATTRIBUTE]: targetId,
+    'data-entity-type': span.type,
+    style: colorStyle(span.color),
+  };
+  if (span.member) {
+    attributes[MEMBER_ATTRIBUTE] = span.role;
+  } else {
+    attributes['data-entity-type-label'] = span.label;
+  }
+  return Decoration.inline(segment.from, segment.to, attributes);
+}
 
+function createHighlightDecorations(
+  markerSpans: MarkerSpan[],
+  options: DecorationOptions,
+): Decoration[] {
+  return buildHighlightSegments(markerSpans).map((segment) =>
+    createHighlightDecoration(segment, options),
+  );
+}
+
+function createMarkerDecorations(markerEvents: MarkerEvent[]): Decoration[] {
+  return markerEvents.map((event) =>
+    Decoration.widget(
+      event.pos,
+      (view) => createMarkerElement(view, event.span, event.kind),
+      {
+        side: event.side,
+        key: markerKey(event.span, event.kind),
+        stopEvent: markerStopEvent,
+      },
+    ),
+  );
+}
+
+function createDecorations(
+  doc: PNode,
+  units: EntityUnit[],
+  labels: EntityDiscoveryLabels,
+  options: DecorationOptions,
+): DecorationSet {
+  const { text, positions } = extractPlainText(doc);
+  const types = collectEntityTypes(units);
+  const resolvedUnits = resolveUnits(
+    units,
+    text.length,
+    positions,
+    labels,
+    types,
+  );
+  const markerSpans = buildMarkerSpans(resolvedUnits);
+  const markerEvents = buildMarkerEvents(markerSpans);
+  const decorations = [
+    ...createHighlightDecorations(markerSpans, options),
+    ...createMarkerDecorations(markerEvents),
+  ];
   return DecorationSet.create(doc, decorations);
 }
 
@@ -1019,6 +1170,82 @@ function updateHover(
   );
 }
 
+function emptyEntityDiscoveryState(): EntityDiscoveryState {
+  return {
+    suggestions: [],
+    units: [],
+    decorations: DecorationSet.empty,
+    selectedUnit: null,
+    selectedTargetId: null,
+    hoveredTargetId: null,
+    tooltip: null,
+  };
+}
+
+function baseStateOf(state: EntityDiscoveryState): EntityDiscoveryBaseState {
+  return {
+    suggestions: state.suggestions,
+    units: state.units,
+    selectedUnit: state.selectedUnit,
+    selectedTargetId: state.selectedTargetId,
+    hoveredTargetId: state.hoveredTargetId,
+    tooltip: state.tooltip,
+  };
+}
+
+function stateWithSuggestions(
+  doc: PNode,
+  suggestions: EntitySuggestion[],
+  labels: EntityDiscoveryLabels,
+): EntityDiscoveryState {
+  return applyDecorations(
+    doc,
+    {
+      suggestions,
+      units: buildEntityUnits(suggestions),
+      selectedUnit: null,
+      selectedTargetId: null,
+      hoveredTargetId: null,
+      tooltip: null,
+    },
+    labels,
+  );
+}
+
+function applyMetaToState(
+  value: EntityDiscoveryState,
+  meta: EntityDiscoveryMeta,
+): EntityDiscoveryBaseState | null {
+  const next = baseStateOf(value);
+  let changed = false;
+  if ('selectedUnit' in meta || 'selectedTargetId' in meta) {
+    if ('selectedUnit' in meta) {
+      next.selectedUnit = meta.selectedUnit ?? null;
+    }
+    if ('selectedTargetId' in meta) {
+      next.selectedTargetId = meta.selectedTargetId ?? null;
+    } else {
+      next.selectedTargetId = next.selectedUnit
+        ? rootTargetId(next.selectedUnit)
+        : null;
+    }
+    if (next.selectedUnit || next.selectedTargetId) {
+      next.hoveredTargetId = null;
+      next.tooltip = null;
+    }
+    changed = true;
+  }
+  if ('hoveredTargetId' in meta) {
+    next.hoveredTargetId = meta.hoveredTargetId ?? null;
+    changed = true;
+  }
+  if ('tooltip' in meta) {
+    next.tooltip = meta.tooltip ?? null;
+    changed = true;
+  }
+  return changed ? next : null;
+}
+
 export function entityDiscoveryPlugin(
   labels: EntityDiscoveryLabels,
 ): ProsePlugin<EntityDiscoveryState> {
@@ -1026,15 +1253,7 @@ export function entityDiscoveryPlugin(
     key: entityDiscoveryPluginKey,
     state: {
       init(): EntityDiscoveryState {
-        return {
-          suggestions: [],
-          units: [],
-          decorations: DecorationSet.empty,
-          selectedUnit: null,
-          selectedTargetId: null,
-          hoveredTargetId: null,
-          tooltip: null,
-        };
+        return emptyEntityDiscoveryState();
       },
       apply(
         tr: Transaction,
@@ -1050,55 +1269,11 @@ export function entityDiscoveryPlugin(
             newState.doc,
             meta.suggestions,
           );
-          return applyDecorations(
-            newState.doc,
-            {
-              suggestions,
-              units: buildEntityUnits(suggestions),
-              selectedUnit: null,
-              selectedTargetId: null,
-              hoveredTargetId: null,
-              tooltip: null,
-            },
-            labels,
-          );
+          return stateWithSuggestions(newState.doc, suggestions, labels);
         }
         if (meta) {
-          const next: EntityDiscoveryBaseState = {
-            suggestions: value.suggestions,
-            units: value.units,
-            selectedUnit: value.selectedUnit,
-            selectedTargetId: value.selectedTargetId,
-            hoveredTargetId: value.hoveredTargetId,
-            tooltip: value.tooltip,
-          };
-          let changed = false;
-          if ('selectedUnit' in meta || 'selectedTargetId' in meta) {
-            if ('selectedUnit' in meta) {
-              next.selectedUnit = meta.selectedUnit ?? null;
-            }
-            if ('selectedTargetId' in meta) {
-              next.selectedTargetId = meta.selectedTargetId ?? null;
-            } else {
-              next.selectedTargetId = next.selectedUnit
-                ? rootTargetId(next.selectedUnit)
-                : null;
-            }
-            if (next.selectedUnit || next.selectedTargetId) {
-              next.hoveredTargetId = null;
-              next.tooltip = null;
-            }
-            changed = true;
-          }
-          if ('hoveredTargetId' in meta) {
-            next.hoveredTargetId = meta.hoveredTargetId ?? null;
-            changed = true;
-          }
-          if ('tooltip' in meta) {
-            next.tooltip = meta.tooltip ?? null;
-            changed = true;
-          }
-          if (changed) {
+          const next = applyMetaToState(value, meta);
+          if (next) {
             return applyDecorations(newState.doc, next, labels);
           }
         }
@@ -1117,30 +1292,10 @@ export function entityDiscoveryPlugin(
             if (suggestions.length === value.suggestions.length) {
               return applyDecorations(newState.doc, value, labels);
             }
-            return applyDecorations(
-              newState.doc,
-              {
-                ...value,
-                suggestions,
-                units: buildEntityUnits(suggestions),
-                selectedUnit: null,
-                selectedTargetId: null,
-                hoveredTargetId: null,
-                tooltip: null,
-              },
-              labels,
-            );
+            return stateWithSuggestions(newState.doc, suggestions, labels);
           }
           // A text edit invalidates the offsets from the extraction service.
-          return {
-            suggestions: [],
-            units: [],
-            decorations: DecorationSet.empty,
-            selectedUnit: null,
-            selectedTargetId: null,
-            hoveredTargetId: null,
-            tooltip: null,
-          };
+          return emptyEntityDiscoveryState();
         }
         return value;
       },

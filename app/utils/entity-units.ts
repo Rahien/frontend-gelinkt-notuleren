@@ -60,6 +60,42 @@ function memberRole(predicate: string): EntityUnitMemberRole | null {
   return null;
 }
 
+function buildMembersForRoot(
+  suggestion: EntitySuggestion,
+  rootIndex: number,
+  suggestions: EntitySuggestion[],
+  indexById: Map<string, number>,
+  claimed: Set<number>,
+): EntityUnitMember[] {
+  const members: EntityUnitMember[] = [];
+  for (const relation of suggestion.relations ?? []) {
+    const role = memberRole(relation.predicate);
+    const targetId = relation.object.entityId;
+    if (!role || !targetId) {
+      continue;
+    }
+    const memberIndex = indexById.get(targetId);
+    const memberSuggestion =
+      memberIndex == null ? undefined : suggestions[memberIndex];
+    if (
+      memberIndex == null ||
+      !memberSuggestion ||
+      memberIndex === rootIndex ||
+      claimed.has(memberIndex)
+    ) {
+      continue;
+    }
+    claimed.add(memberIndex);
+    members.push({
+      suggestion: memberSuggestion,
+      index: memberIndex,
+      role,
+      predicate: relation.predicate,
+    });
+  }
+  return members;
+}
+
 /**
  * Build the units shown to the user. Only a mandataris is special-cased: its
  * mandaat and persoon occurrences become members of one unit. Every other
@@ -82,37 +118,16 @@ export function buildEntityUnits(
     if (suggestion.type !== MANDATARIS_TYPE) {
       return;
     }
-    const members: EntityUnitMember[] = [];
-    for (const relation of suggestion.relations ?? []) {
-      const role = memberRole(relation.predicate);
-      if (!role) {
-        continue;
-      }
-      const targetId = relation.object.entityId;
-      if (!targetId) {
-        continue;
-      }
-      const memberIndex = indexById.get(targetId);
-      const memberSuggestion =
-        memberIndex == null ? undefined : suggestions[memberIndex];
-      if (
-        memberIndex == null ||
-        !memberSuggestion ||
-        memberIndex === rootIndex ||
-        claimed.has(memberIndex) ||
-        members.some((member) => member.index === memberIndex)
-      ) {
-        continue;
-      }
-      claimed.add(memberIndex);
-      members.push({
-        suggestion: memberSuggestion,
-        index: memberIndex,
-        role,
-        predicate: relation.predicate,
-      });
-    }
-    membersByRoot.set(rootIndex, members);
+    membersByRoot.set(
+      rootIndex,
+      buildMembersForRoot(
+        suggestion,
+        rootIndex,
+        suggestions,
+        indexById,
+        claimed,
+      ),
+    );
   });
 
   const units: EntityUnit[] = [];

@@ -225,9 +225,7 @@ export default class AgendapointsEditController extends Component<AgendapointEdi
     return findBesluitUri(this.controller.mainEditorState);
   }
 
-  @action
-  async getEntityDiscoveryContext(): Promise<EntityDiscoveryContext[]> {
-    const context: EntityDiscoveryContext[] = [];
+  async loadBehandelingContext(): Promise<EntityDiscoveryContext | null> {
     try {
       const behandelingen = await this.store.query<BehandelingVanAgendapunt>(
         'behandeling-van-agendapunt',
@@ -236,15 +234,21 @@ export default class AgendapointsEditController extends Component<AgendapointEdi
         },
       );
       const uri = behandelingen[0]?.uri;
-      if (uri) {
-        context.push({ uri, shape: BEHANDELING_SHAPE_URI });
-      }
+      return uri ? { uri, shape: BEHANDELING_SHAPE_URI } : null;
     } catch (error) {
       console.error('Could not load behandeling context', error);
+      return null;
     }
-    const besluitUri = this.controller
-      ? findBesluitUri(this.controller.mainEditorState)
-      : undefined;
+  }
+
+  @action
+  async getEntityDiscoveryContext(): Promise<EntityDiscoveryContext[]> {
+    const context: EntityDiscoveryContext[] = [];
+    const behandelingContext = await this.loadBehandelingContext();
+    if (behandelingContext) {
+      context.push(behandelingContext);
+    }
+    const besluitUri = this.entityDiscoveryDecisionUri;
     if (besluitUri) {
       context.push({ uri: besluitUri, shape: BESLUIT_SHAPE_URI });
     }
@@ -267,28 +271,26 @@ export default class AgendapointsEditController extends Component<AgendapointEdi
     }
   }
 
-  @action
-  acceptEntitySuggestion(unit: EntityUnit): string | null {
+  runEntityAcceptance(
+    unit: EntityUnit,
+    accept: typeof acceptEntityUnit,
+  ): string | null {
     if (!this.controller) {
       return 'entity-discovery.mention-insert-error';
     }
     return this.entityAcceptanceError(
-      acceptEntityUnit(this.controller, unit, this.entityDiscoveryDecisionUri),
+      accept(this.controller, unit, this.entityDiscoveryDecisionUri),
     );
   }
 
   @action
+  acceptEntitySuggestion(unit: EntityUnit): string | null {
+    return this.runEntityAcceptance(unit, acceptEntityUnit);
+  }
+
+  @action
   acceptEntitySuggestionEverywhere(unit: EntityUnit): string | null {
-    if (!this.controller) {
-      return 'entity-discovery.mention-insert-error';
-    }
-    return this.entityAcceptanceError(
-      acceptEntityEverywhere(
-        this.controller,
-        unit,
-        this.entityDiscoveryDecisionUri,
-      ),
-    );
+    return this.runEntityAcceptance(unit, acceptEntityEverywhere);
   }
 
   @action

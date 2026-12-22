@@ -62,7 +62,7 @@ const ENTITY_LABEL_PATHS: EntityLabelPath[] = [
   {
     type: MANDAAT_TYPE,
     path: '^org:hasPost / mandaat:isTijdspecialisatieVan? / besluit:bestuurt',
-    pathToLabel: 'org:role /',
+    pathToLabel: 'org:role',
   },
 ];
 
@@ -212,12 +212,11 @@ function buildNonPersonLookupQuery(
     pathConfig && administrativeUnitUri
       ? `?uri ${pathConfig.path} ${sparqlEscapeUri(administrativeUnitUri)} .`
       : '';
-  const pathToLabel = pathConfig?.pathToLabel;
-  const labelPath = pathToLabel
-    ? `?uri ${pathToLabel.replace(/\/\s*$/, '')} ?labelSubject .
+  const labelPath = pathConfig?.pathToLabel
+    ? `?uri ${pathConfig.pathToLabel} ?labelSubject .
     `
     : '';
-  const labelSubject = pathToLabel ? '?labelSubject' : '?uri';
+  const labelSubject = pathConfig?.pathToLabel ? '?labelSubject' : '?uri';
   return `${SPARQL_PREFIXES}
 SELECT DISTINCT ?uri ?label ?actualType WHERE {
   VALUES ?p { skos:prefLabel rdfs:label dct:title }
@@ -283,21 +282,17 @@ function namesMatchExactly(
   );
 }
 
-function scoreEntityUriCandidates(
+interface GroupedBindingEntry {
+  labels: Set<string>;
+  givenNames: Set<string>;
+  familyNames: Set<string>;
+  types: Set<string>;
+}
+
+function groupBindingsByUri(
   bindings: LookupBinding[],
-  type: string,
-  entityText: string,
-): ScoredCandidate[] {
-  const target = normaliseEntityText(entityText);
-  const grouped = new Map<
-    string,
-    {
-      labels: Set<string>;
-      givenNames: Set<string>;
-      familyNames: Set<string>;
-      types: Set<string>;
-    }
-  >();
+): Map<string, GroupedBindingEntry> {
+  const grouped = new Map<string, GroupedBindingEntry>();
   for (const binding of bindings) {
     const uri = binding.uri?.value;
     if (!uri) {
@@ -326,34 +321,53 @@ function scoreEntityUriCandidates(
       entry.types.add(binding.actualType.value);
     }
   }
+  return grouped;
+}
 
-  const scored: ScoredCandidate[] = [];
-  for (const [uri, entry] of grouped) {
-    const givenName = [...entry.givenNames].sort()[0];
-    const familyName = [...entry.familyNames].sort()[0];
-    const fallbackLabel = [givenName, familyName].filter(Boolean).join(' ');
-    const label = [...entry.labels].sort()[0] || fallbackLabel || undefined;
-    const exactLabel = label ? normaliseEntityText(label) === target : false;
-    const exactPersonName =
-      isPersonType(type) &&
-      [...entry.givenNames].some((given) =>
-        [...entry.familyNames].some((family) =>
-          namesMatchExactly(given, family, target),
-        ),
-      );
-    const exact = exactLabel || exactPersonName;
-    const types = [...entry.types].sort();
-    const candidate: EntityUriCandidate = {
-      uri,
-      label,
-      givenName,
-      familyName,
-      types,
-      typeMatchesExpected: matchesExpectedType(types, type),
-    };
-    scored.push({ candidate, exact });
-  }
+function firstSorted(values: Set<string>): string | undefined {
+  return [...values].sort()[0];
+}
 
+function scoreCandidate(
+  uri: string,
+  entry: GroupedBindingEntry,
+  type: string,
+  target: string,
+): ScoredCandidate {
+  const givenName = firstSorted(entry.givenNames);
+  const familyName = firstSorted(entry.familyNames);
+  const fallbackLabel = [givenName, familyName].filter(Boolean).join(' ');
+  const label = firstSorted(entry.labels) || fallbackLabel || undefined;
+  const exactLabel = label ? normaliseEntityText(label) === target : false;
+  const exactPersonName =
+    isPersonType(type) &&
+    [...entry.givenNames].some((given) =>
+      [...entry.familyNames].some((family) =>
+        namesMatchExactly(given, family, target),
+      ),
+    );
+  const types = [...entry.types].sort();
+  const candidate: EntityUriCandidate = {
+    uri,
+    label,
+    givenName,
+    familyName,
+    types,
+    typeMatchesExpected: matchesExpectedType(types, type),
+  };
+  return { candidate, exact: exactLabel || exactPersonName };
+}
+
+function scoreEntityUriCandidates(
+  bindings: LookupBinding[],
+  type: string,
+  entityText: string,
+): ScoredCandidate[] {
+  const target = normaliseEntityText(entityText);
+  const grouped = groupBindingsByUri(bindings);
+  const scored = [...grouped].map(([uri, entry]) =>
+    scoreCandidate(uri, entry, type, target),
+  );
   scored.sort((a, b) => {
     if (a.exact !== b.exact) {
       return a.exact ? -1 : 1;
@@ -415,10 +429,11 @@ async function performLookup(
     return { status: 'not-found' };
   }
   const exact = scored.filter(({ exact }) => exact);
-  if (exact.length === 1) {
+  const [singleExact] = exact;
+  if (exact.length === 1 && singleExact) {
     return {
       status: 'found',
-      candidate: (exact[0] as ScoredCandidate).candidate,
+      candidate: singleExact.candidate,
     };
   }
   return {
@@ -453,8 +468,9 @@ async function performMandatarisLookup(
     types: [MANDATARIS_TYPE],
     typeMatchesExpected: true,
   }));
-  if (candidates.length === 1) {
-    return { status: 'found', candidate: candidates[0] as EntityUriCandidate };
+  const [singleCandidate] = candidates;
+  if (candidates.length === 1 && singleCandidate) {
+    return { status: 'found', candidate: singleCandidate };
   }
   return { status: 'multiple', candidates };
 }
